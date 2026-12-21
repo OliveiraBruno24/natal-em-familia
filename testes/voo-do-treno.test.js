@@ -58,15 +58,17 @@ async function inclinando() {
   certo(!j.erros.length, 'sem erros ' + j.erros); await j.fechar();
 }
 
-// parado: bate em coisas, nunca é eliminado
-async function parado() {
+// mira de propósito nos obstáculos: bate, perde velocidade, nunca é eliminado
+async function batendo() {
   const j = await abrir('voo-do-treno'), { p } = j; let e, b = 0;
-  for (let i = 0; i < 600; i++) { e = await estado(p); if (!e) break; if (e.batidas > b) { b = e.batidas; if (b < 3) await foto(p, 'batida' + b) } await p.waitForTimeout(100); if (b) break }
-  certo(b > 0, 'parado acaba batendo')
-  console.log('parado', e); const d = e.d; await p.waitForTimeout(1500); certo((await estado(p)).d > d + 15, 'depois de bater continua voando');
+  for (let i = 0; i < 600; i++) {
+    await p.evaluate(() => { const v = document.querySelector('#palco canvas').voo, o = v.cidade.find(o => /torre|pipa|nuvem/.test(o.tipo) && o.z > v.d + 14 && Math.abs(o.x) < 15); v.alvoX = o.x; v.alvoY = o.tipo === 'torre' ? 14 : o.y - 1 });
+    e = await estado(p); if (!e) break; if (e.batidas > b) { b = e.batidas; if (b < 3) await foto(p, 'batida' + b) } await p.waitForTimeout(100); if (b) break }
+  certo(b > 0, 'bate nos obstáculos')
+  console.log('batendo', e); const d = e.d; await p.waitForTimeout(1500); certo((await estado(p)).d > d + 15, 'depois de bater continua voando');
   const q = await p.evaluate(() => new Promise(r => { let n = 0; const t = performance.now(), f = () => ++n < 120 ? requestAnimationFrame(f) : r(Math.round(120000 / (performance.now() - t))); f() })); console.log('quadros por segundo aqui (sem placa de vídeo):', q);
   await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const ms = await p.evaluate(() => new Promise(r => { const o = window.requestAnimationFrame; let n = 0, s = 0; window.requestAnimationFrame = f => o(t => { const a = performance.now(); f(t); s += performance.now() - a; if (++n === 60) { window.requestAnimationFrame = o; r((s / n).toFixed(1)) } }) })); console.log('ms de código por quadro com processador 4x mais lento:', ms);
   certo(!j.erros.length, 'sem erros ' + j.erros); await j.fechar();
 }
-(async () => { await Promise.all([comDedo({ width: 390, height: 780 }, 'g'), inclinando()]); await Promise.all([comDedo({ width: 360, height: 640 }, 'p'), parado()]) })().catch(e => { console.error(e); process.exit(1) });
+(async () => { await Promise.all([comDedo({ width: 390, height: 780 }, 'g'), inclinando()]); await Promise.all([comDedo({ width: 360, height: 640 }, 'p'), batendo()]) })().catch(e => { console.error(e); process.exit(1) });

@@ -19,6 +19,8 @@
     pontos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
   }
   function oval(g, cor, x, y, rx, ry = rx, giro = 0) { g.fillStyle = cor; g.beginPath(); g.ellipse(x, y, rx, ry, giro, 0, 7); g.fill() }
+  const caminhos = new Map(); // guarda os desenhos fixos já interpretados
+  const fixo = d => caminhos.get(d) || caminhos.set(d, new Path2D(d)).get(d);
   function forma(g, cor, caminho) { g.fillStyle = cor; g.fill(caminho) }
   function caixa(g, cor, x, y, l, a, r) { g.fillStyle = cor; g.beginPath(); g.roundRect ? g.roundRect(x, y, l, a, r) : g.rect(x, y, l, a); g.fill() }
 
@@ -33,7 +35,7 @@
     });
     oval(g, COR.neve, -16, -28, 4, 3, -.6);
     oval(g, pelo, 0, -24, 16.5, 9); oval(g, luz, -2, -27.5, 12, 4.5);
-    forma(g, pelo, new Path2D('M6-28L15-45L24-39L15-20Z'));
+    forma(g, pelo, fixo('M6-28L15-45L24-39L15-20Z'));
     traco(g, '#e8c48b', 2.6, [[17, -46], [12, -55], [5, -58]]); traco(g, '#e8c48b', 2.6, [[12, -55], [13, -62]]);
     traco(g, '#e8c48b', 2.6, [[20, -46], [21, -55], [17, -61]]); traco(g, '#e8c48b', 2.6, [[21, -55], [27, -60]]);
     oval(g, pelo, 14, -45, 4.5, 2.2, .5);
@@ -48,23 +50,23 @@
     rena(g, 46, -9, passada + 1.6, true, c.escuro);
     traco(g, COR.ouroEscuro, 3.5, [[-46, -12], [-46, -3]]); traco(g, COR.ouroEscuro, 3.5, [[-24, -12], [-24, -3]]);
     oval(g, COR.ouroEscuro, -49, -38, 13, 14); oval(g, COR.ouro, -51, -40, 9, 10); traco(g, c.escuro, 2.5, [[-52, -53], [-44, -51]]);
-    forma(g, c.escuro, new Path2D('M-40-20Q-41-44-29-45Q-18-44-17-20Z'));
+    forma(g, c.escuro, fixo('M-40-20Q-41-44-29-45Q-18-44-17-20Z'));
     traco(g, c.claro, 6, [[-27, -37], [-15, -31]]); oval(g, COR.neve, -13, -30.5, 3.2);
     oval(g, COR.pele, -27, -50, 7.5);
-    if (time) forma(g, COR.pele, new Path2D('M-31-52L-41-56L-32-47Z')); else forma(g, COR.neve, new Path2D('M-31-50Q-31-36-22-37Q-17-42-20-48Z'));
+    if (time) forma(g, COR.pele, fixo('M-31-52L-41-56L-32-47Z')); else forma(g, COR.neve, fixo('M-31-50Q-31-36-22-37Q-17-42-20-48Z'));
     oval(g, COR.tinta, -23, -51.5, 1.3);
-    forma(g, c.cor, new Path2D('M-35-54Q-33-69-46-66Q-31-76-20-55Z')); traco(g, COR.neve, 4.5, [[-34, -55], [-20, -55]]); oval(g, COR.neve, -46, -65, 3.8);
-    forma(g, c.cor, new Path2D('M-61-36Q-54-38-52-28Q-40-21-22-25Q-12-27-8-34Q-3-30-8-20Q-13-9-24-9H-48Q-60-10-61-36Z'));
-    forma(g, c.escuro, new Path2D('M-59-20Q-40-12-8-20Q-13-9-24-9H-48Q-57-10-59-20Z'));
+    forma(g, c.cor, fixo('M-35-54Q-33-69-46-66Q-31-76-20-55Z')); traco(g, COR.neve, 4.5, [[-34, -55], [-20, -55]]); oval(g, COR.neve, -46, -65, 3.8);
+    forma(g, c.cor, fixo('M-61-36Q-54-38-52-28Q-40-21-22-25Q-12-27-8-34Q-3-30-8-20Q-13-9-24-9H-48Q-60-10-61-36Z'));
+    forma(g, c.escuro, fixo('M-59-20Q-40-12-8-20Q-13-9-24-9H-48Q-57-10-59-20Z'));
     traco(g, COR.neve, 3, [[-60, -36], [-55, -34], [-51, -27], [-38, -23.5], [-22, -25], [-12, -28], [-8, -33]]);
     oval(g, COR.ouro, -36, -16, 3);
-    g.strokeStyle = COR.ouro; g.lineWidth = 3.5; g.stroke(new Path2D('M-60-2H-16Q-4-2-5-15'));
+    g.strokeStyle = COR.ouro; g.lineWidth = 3.5; g.stroke(fixo('M-60-2H-16Q-4-2-5-15'));
     traco(g, COR.tinta, 1.6, [[-13, -30], [24, -31]]);
     rena(g, 28, 0, passada, false, c.claro);
   }
   function casco(g, x, y, t, cor) { // pegada de rena
     g.save(); g.translate(x, y); g.scale(t, t);
-    forma(g, cor, new Path2D('M-2-16Q-16-6-13 10Q-9 17-2 11ZM2-16Q16-6 13 10Q9 17 2 11Z')); g.restore();
+    forma(g, cor, fixo('M-2-16Q-16-6-13 10Q-9 17-2 11ZM2-16Q16-6 13 10Q9 17 2 11Z')); g.restore();
   }
   function pinheiro(g, x, y, h) {
     const m = h * .34;
@@ -106,7 +108,7 @@
       const corredor = (nome, time, n) => ({ nome, time, n, on: true, pos: 0, alvo: 0, v: 0, quando: 0, fim: 0, tombos: 0, tombo: 0, passada: Math.random() * 6 });
       let lista = [], L = {}, camadas = {}, sprites = [], particulas = [],
         dica = { texto: 'Alterne os lados', ate: 0, ruim: false }, grito = { texto: '', t: 0 };
-      let aperto = [0, 0], tremor = 0, colocacao = 1, avisando = false, ultimoQuadro = agora(), envios = 0, larguraMeuNome = 0;
+      let aperto = [0, 0], tremor = 0, colocacao = 1, avisando = false, ultimoQuadro = agora(), envios = 0;
 
       function atualizarLista() {
         if (!ctx.solo) ctx.jogadores().forEach(j => {
@@ -272,11 +274,10 @@
         // Trenós pequenos: 2 times x 6 quadros de galope
         const e = L.escala; L.sl = 146 * e; L.sa = 80 * e;
         sprites = [0, 1].map(time => Array.from({ length: 6 }, (_, q) => folha(L.sl, L.sa, d, f => { f.scale(e, e); f.translate(66, 76); treno(f, time, q / 6 * Math.PI * 2) })));
-        lista.forEach(r => { r.largura = 0 });
       }
       t.aoMudar = organizar; atualizarLista(); if (!lista.length) organizar();
-      // As letras podem carregar depois: mede os nomes de novo
-      if (document.fonts) document.fonts.ready.then(() => { larguraMeuNome = 0; lista.forEach(r => { r.largura = 0 }) });
+      // As letras podem carregar depois: refaz os nomes
+      if (document.fonts) document.fonts.ready.then(() => etiquetas.clear());
 
       /* ---------- simulação ---------- */
       function simular(dt, n) {
@@ -358,10 +359,19 @@
         }
         traco(g, COR.ouroEscuro, 5, [[x1 + 11, y1], [x1 + 11, y1 - 46]]); caixa(g, COR.escuro, x1 - 41, y1 - 50, 104, 28, 6); caixa(g, '#c81f33', x1 - 41, y1 - 52, 104, 27, 6); letra('CHEGADA', x1 + 11, y1 - 38, 17, COR.neve, 'center', TITULO, 400);
       }
-      function etiqueta(texto, largura, x, y, time, paraTras) {
-        const c = COR.time[time], h = 17; caixa(g, c.cor, x, y - h / 2, largura, h, 6); g.fillStyle = COR.neve;
-        if (paraTras) { g.beginPath(); g.moveTo(x + 5, y); g.lineTo(x + 11, y - 5); g.lineTo(x + 11, y + 5); g.fill() }
-        letra(texto, x + (paraTras ? 15 : 6), y + 1, 13, COR.neve);
+      const etiquetas = new Map(); // nomes viram imagem uma vez só
+      function etiqueta(r, y, xSled, paraTras) { // xSled: onde o trenó começa; o nome fica logo atrás dele
+        const chave = r.nome + r.time + paraTras; let e = etiquetas.get(chave);
+        if (!e) {
+          const largura = medir(r.nome) + (paraTras ? 21 : 12);
+          e = { largura, img: folha(largura, 17, Math.max(2, L.d), f => {
+            caixa(f, COR.time[r.time].cor, 0, 0, largura, 17, 6); f.fillStyle = COR.neve;
+            if (paraTras) { f.beginPath(); f.moveTo(5, 8.5); f.lineTo(11, 3.5); f.lineTo(11, 13.5); f.fill() }
+            f.font = `800 13px ${TEXTO}`; f.textBaseline = 'middle'; f.fillText(r.nome, paraTras ? 15 : 6, 9.5);
+          }) };
+          etiquetas.set(chave, e);
+        }
+        g.drawImage(e.img, Math.max(4, xSled - e.largura - 1), y - 8.5, e.img.width / Math.max(2, L.d), 17);
       }
       // Quem dispara na frente continua na tela: depois de 8 m a distância é comprimida. O mini mapa mostra a real.
       function posicaoVista(r, y, meio) {
@@ -371,15 +381,14 @@
       }
       function pintarOutro(r, i) {
         const y = L.raia(i), meio = L.sl / 2, vista = posicaoVista(r, y, meio), x = L.x(vista, y);
-        if (!r.largura) r.largura = medir(r.nome) + 12;
         const yNome = y - Math.min(L.vao / 2, 11);
         g.globalAlpha = r.on ? 1 : .4;
-        if (x < -meio * .5) etiqueta(r.nome, r.largura + 9, 4, yNome, r.time, true);
+        if (x < -meio * .5) etiqueta(r, yNome, 0, true);
         else {
           const alto = alturaPulo(vista) * 30 * L.escala, q = Math.floor(r.passada / (Math.PI * 2) * 6) % 6, balanco = r.tombo ? Math.sin(r.tombo * 26) * .14 : 0;
           oval(g, '#33110f1f', x, y, meio * .85, 3.5 * L.escala + 1);
           g.save(); g.translate(x, y - alto); g.rotate(balanco); g.drawImage(sprites[r.time][q], -meio, -L.sa * .95, L.sl, L.sa); g.restore();
-          etiqueta(r.nome, r.largura, Math.max(4, x - meio - r.largura - 1), yNome, r.time);
+          etiqueta(r, yNome, x - meio, false);
         }
         g.globalAlpha = 1;
       }
@@ -387,7 +396,7 @@
         const u = eu.pulo >= 0 ? eu.pulo / AR : 0, alto = 4 * u * (1 - u) * 62;
         oval(g, '#33110f26', L.eux, L.chao + 1, 60 - alto * .3, 6);
         g.save(); g.translate(L.eux, L.chao - alto); g.rotate(eu.pulo >= 0 ? (u - .5) * .4 : eu.tombo ? Math.sin(eu.tombo * 24) * .16 : 0); g.scale(1.08, 1.08); treno(g, meuTime, eu.pulo >= 0 ? 1.2 : eu.passada); g.restore();
-        etiqueta(ctx.eu.nome, larguraMeuNome || (larguraMeuNome = medir(ctx.eu.nome) + 12), 8, L.chao + 13, meuTime);
+        etiqueta(ctx.eu, L.chao + 13, 0, false);
         if (eu.v > 17 && !calmo) for (let i = 0; i < 4; i++) { const x = L.eux - 78 - (n * 260 + i * 37) % 50; traco(g, '#d9b3ab', 2.5, [[x, L.chao - 10 - i * 13], [x - 24, L.chao - 10 - i * 13]]) }
         if (grito.t) letra(grito.texto, L.eux + 14, L.chao - 92 - alto * .5 - (.9 - grito.t) * 26, 30, eu.tombo ? '#a5142a' : '#a86400', 'center', TITULO, 400);
       }
