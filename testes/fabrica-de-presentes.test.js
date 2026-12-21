@@ -22,7 +22,7 @@ const { abrir } = require('./ferramentas'), assert = require('assert');
     if (e.fase === 'monta' && !visto[e.brinquedo + e.dobro]) { visto[e.brinquedo + e.dobro] = 1; await foto('monta-' + e.brinquedo + (e.dobro ? '-dobro' : '')) }
     if (e.fase !== 'monta') { await p.waitForTimeout(80); continue }
     const alcance = q => q.x > 25 && q.x < width - 25, errada = e.pecas.find(q => !q.certa && alcance(q)), certa = e.pecas.find(q => q.certa && alcance(q));
-    if (n === 9 && !errou && errada) { errou = 1; await arrasta(errada, X, Y); await p.waitForTimeout(150); await foto('erro'); const d = await ler(); assert.equal(d.sequencia, 0); assert.equal(d.pontos, e.pontos); continue }
+    if (n >= 9 && !errou && errada) { errou = 1; await arrasta(errada, X, Y); await p.waitForTimeout(150); await foto('erro'); const d = await ler(); assert.equal(d.sequencia, 0); assert.equal(d.pontos, e.pontos); continue }
     if (!certa) { await p.waitForTimeout(80); continue }
     n++; await arrasta(certa, X, Y, n === 3 && (() => foto('arrasto'))); await p.waitForTimeout(+process.env.PAUSA || 450);
   }

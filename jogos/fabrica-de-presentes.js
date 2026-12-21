@@ -261,7 +261,7 @@
     let esteira = [], errosSeguidos = 0, rolo = 0;
     let mao = null, voos = [];           // peça na mão; peças voando sozinhas
     let particulas = [], textos = [], fala = null, humor = { tipo: 'normal', ate: 0 }, tremor = 0, bipe = 6;
-    let fundo, carta, sprites = new Map();
+    let fundo, carta, sprites = new Map(), parado = {}; // parado: brinquedo já desenhado
 
     const folha = (l, a) => { const c = document.createElement('canvas'); c.width = Math.ceil(l * dpr); c.height = Math.ceil(a * dpr); const q = c.getContext('2d'); q.scale(dpr, dpr); return { c, g: q, l, a } };
     const colar = (f, x, y) => g.drawImage(f.c, x, y, f.l, f.a);
@@ -277,7 +277,7 @@
       L.vao = L.esteiraA - 38; L.passo = L.vao + 14;
       L.chao = L.esteiraY - 32; L.x = l / 2; L.topo = L.cartaA + 18;
       L.e = limita(Math.min((L.chao - L.topo) / 208, l / 250), .5, 1.75);
-      sprites = new Map(); fundo = pintaFundo(); carta = pintaCarta(ped);
+      sprites = new Map(); parado = {}; fundo = pintaFundo(); carta = pintaCarta(ped);
     }
     v.aoMudar = medir;
 
@@ -413,7 +413,7 @@
     }
     function solta() {
       const q = pontoDaPeca(mao);
-      if (mao.longe < 24) { falar('Segure e arraste até aqui!'); return devolve() }
+      if (mao.longe < 24) { falar('Arraste até o brinquedo!'); return devolve() }
       if (!noBrinquedo(q) || fase !== 'monta' || !jogando()) return devolve();
       const { o, px, py } = mao, i = faltando().find(n => chave(ped.b.pecas[n], ped.op[n]) === o.k);
       esteira.splice(esteira.indexOf(o), 1); mao = null;
@@ -501,7 +501,13 @@
       const amassa = fase === 'monta' ? Math.exp(-tFase * 9) * Math.cos(tFase * 28) * .09 : 0;
       g.save(); g.translate(L.x, L.chao + queda); g.scale(e * (1 + amassa), e * (1 - amassa)); g.translate(0, -ped.b.chao);
       const encaixada = i => !ped.falta.includes(i) || (postas.has(i) && postas.get(i) !== Infinity);
-      desenhaBrinquedo(g, ped, encaixada, PARADO, i => { const d = agora - (postas.get(i) ?? -9); return d < .3 ? 1 + Math.sin(d / .3 * Math.PI) * .2 : 1 });
+      const pulo = i => { const d = agora - (postas.get(i) ?? -9); return d < .3 ? 1 + Math.sin(d / .3 * Math.PI) * .2 : 1 };
+      if (ped.falta.some(i => pulo(i) !== 1)) desenhaBrinquedo(g, ped, encaixada, PARADO, pulo);
+      else { // sem nada pulando, usa a imagem guardada: poupa o celular
+        const k = atual + ':' + ped.falta.filter(encaixada);
+        if (parado.k !== k) { const f = folha(210 * e, 216 * e); f.g.scale(e, e); f.g.translate(105, 110); desenhaBrinquedo(f.g, ped, encaixada); parado = { k, f } }
+        g.drawImage(parado.f.c, -105, -110, parado.f.c.width / dpr / e, parado.f.c.height / dpr / e);
+      }
       // encaixes vazios: contorno tracejado; acendem quando há peça na mão
       const aceso = mao && noBrinquedo(pontoDaPeca(mao)), pulsa = .5 + Math.sin(agora * 6) * .5;
       fantasma = { cor: aceso ? `rgba(255,201,77,${.5 + pulsa * .2})` : `rgba(255,255,255,${.34 + pulsa * .14})`, traco: aceso ? '#7d0f1d' : 'rgba(51,17,15,.72)' };
@@ -510,22 +516,28 @@
       g.setLineDash([]); fantasma = null; g.restore();
     }
 
-    function desenhaDuende() {
-      const tipo = agora < humor.ate ? humor.tipo : 'normal', e = limita(L.l / 390, .8, 1.1) * .84, pulo = tipo === 'feliz' ? Math.abs(Math.sin(agora * 13)) * 9 : Math.sin(agora * 2.2) * 1.5;
-      const olha = mao ? limita((mao.px - 50) / 200, 0, 1) * 3 : 1.5, sobe = mao ? -1.5 : 0;
-      g.save(); g.beginPath(); g.rect(0, 0, L.l, L.chao - 30); g.clip();
-      g.translate(44 * e / .84, L.chao - 26 - pulo); g.scale(e, e);
-      for (const l of [-1, 1]) { g.save(); g.translate(l * 27, -16); g.rotate(tipo === 'normal' ? 0 : l * 2.5); espelho = 1; forma(g, ret(-7, -4, 14, 34, 7), VERMELHO); if (tipo !== 'normal') forma(g, circ(0, 31, 8), NEVE); g.restore() }
+    function pintaDuende(g, tipo) {
+      for (const l of [-1, 1]) { g.save(); g.translate(l * 27, -16); g.rotate(tipo === 'normal' ? 0 : l * 2.5); forma(g, ret(-7, -4, 14, 34, 7), VERMELHO); if (tipo !== 'normal') forma(g, circ(0, 31, 8), NEVE); g.restore() }
       forma(g, 'M-30 24Q-32 -26 0 -28Q32 -26 30 24Z', VERMELHO); mancha(g, 'M-8 -26L0 -6L8 -26Z', OURO);
       forma(g, 'M-26 -50L-49 -62Q-44 -40 -24 -38Z', '#e9ab82'); forma(g, 'M26 -50L49 -62Q44 -40 24 -38Z', '#e9ab82');
       forma(g, circ(0, -48, 30, 27), '#f0b88f'); mancha(g, circ(-19, -38, 6, 4) + circ(19, -38, 6, 4), '#e2776a');
       for (const l of [-1, 1]) {
         if (tipo === 'feliz') { risco(g, `M${l * 11 - 6} -47q6 -9 12 0`, TINTA, 3.2); continue }
-        const r = tipo === 'susto' ? 8 : 6.5; mancha(g, circ(l * 11, -49, r), '#fff'); g.beginPath(); g.arc(l * 11 + olha, -49 + sobe, 3.8, 0, 7); g.fillStyle = TINTA; g.fill();
+        const r = tipo === 'susto' ? 8 : 6.5; mancha(g, circ(l * 11, -49, r), '#fff');
       }
       if (tipo === 'susto') forma(g, circ(0, -30, 5, 6), '#7d0f1d', 2); else if (tipo === 'feliz') forma(g, 'M-10 -36H10Q8 -24 0 -24Q-8 -24 -10 -36Z', '#7d0f1d', 2.4); else risco(g, 'M-7 -34Q0 -28 7 -34', TINTA, 3);
       forma(g, circ(1, -41, 4.5), '#e2875f', 0);
       forma(g, 'M-31 -60Q-24 -106 8 -112Q26 -108 34 -92Q20 -94 18 -88Q30 -76 31 -60Z', VERDE); forma(g, ret(-36, -68, 72, 14, 7), NEVE); forma(g, circ(34, -91, 8), OURO);
+    }
+    function desenhaDuende() {
+      const tipo = agora < humor.ate ? humor.tipo : 'normal', e = limita(L.l / 390, .8, 1.1) * .84, pulo = tipo === 'feliz' ? Math.abs(Math.sin(agora * 13)) * 9 : Math.sin(agora * 2.2) * 1.5;
+      const olha = mao ? limita((mao.px - 50) / 200, 0, 1) * 3 : 1.5, sobe = mao ? -1.5 : 0;
+      g.save(); g.beginPath(); g.rect(0, 0, L.l, L.chao - 30); g.clip();
+      g.translate(44 * e / .84, L.chao - 26 - pulo); g.scale(e, e);
+      let s = sprites.get('duende-' + tipo);
+      if (!s) { s = folha(120 * e, 150 * e); s.g.scale(e, e); s.g.translate(60, 122); pintaDuende(s.g, tipo); sprites.set('duende-' + tipo, s) }
+      g.drawImage(s.c, -60, -122, s.c.width / dpr / e, s.c.height / dpr / e);
+      if (tipo !== 'feliz') { g.fillStyle = TINTA; for (const l of [-1, 1]) { g.beginPath(); g.arc(l * 11 + olha, -49 + sobe, 3.8, 0, 7); g.fill() } }
       g.restore();
     }
 
@@ -572,7 +584,7 @@
       for (const o of esteira) {
         if (mao && mao.o === o) { g.strokeStyle = 'rgba(255,248,239,.4)'; g.lineWidth = 2.5; g.setLineDash([6, 6]); g.beginPath(); g.arc(o.x, L.pecaY, L.vao * .4, 0, 7); g.stroke(); g.setLineDash([]); continue }
         const s = sprite(o.p, o.op), t = o.volta ? suave(o.volta.t) : 1, x = o.volta ? mistura(o.volta.x, o.x, t) : o.x, y = (o.volta ? mistura(o.volta.y, L.pecaY, t) : L.pecaY) + Math.sin(agora * 3 + o.fase) * 1.5;
-        g.fillStyle = 'rgba(255,240,215,.2)'; g.beginPath(); g.roundRect(o.x - L.vao / 2 - 4, L.pecaY - L.vao / 2 - 2, L.vao + 8, L.vao + 4, 14); g.fill();
+        g.fillStyle = 'rgba(255,232,200,.55)'; g.beginPath(); g.roundRect(o.x - L.vao / 2 - 4, L.pecaY - L.vao / 2 - 2, L.vao + 8, L.vao + 4, 14); g.fill();
         if (ajuda && ajuda.has(o.k)) { g.strokeStyle = OURO; g.lineWidth = 3 + Math.sin(agora * 8) * 1.5; g.stroke() }
         colar(s, x - s.l / 2, y - s.a / 2);
       }
