@@ -4,7 +4,7 @@ const [l = 390, a = 780, pasta] = process.argv.slice(2);
 (async () => {
   const { p, erros, fechar } = await abrir('pescaria', { viewport: { width: +l, height: +a } });
   const foto = n => pasta && p.screenshot({ path: `${pasta}/${n}-${l}x${a}.png` });
-  const estado = () => p.evaluate(() => { const c = document.querySelector('#palco canvas'); return c && c.dataset.estado });
+  const estado = () => p.evaluate(() => { const c = document.querySelector('#palco [data-estado]'); return c && c.dataset.estado });
   const pontos = () => p.evaluate(() => +(document.querySelector('#pts') || {}).textContent || 0);
   const cdp = await p.context().newCDPSession(p);
   const dedo = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });

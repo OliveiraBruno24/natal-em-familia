@@ -168,6 +168,7 @@ const Natal = (() => {
     const p = () => { const m = mediaTimes(); d.innerHTML = `<div><h1>${esc(jogoAtual().nome)}</h1><div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div></div><div>${rank(S.pts)}</div>` }; p(); ctx.cada(500, p);
   }
   function vFim() {
+    $('#aviso').classList.remove('on');
     if (tv) return vTV();
     const m = mediaTimes(), v = m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!';
     if (vFim.r !== S.rodada) { vFim.r = S.rodada; som('vitoria'); vibrar([80, 60, 160]) }

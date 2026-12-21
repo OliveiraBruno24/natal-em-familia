@@ -1,5 +1,6 @@
 /* Oficina do trenó: sequência de consertos rápidos. Contrato em CONTRATO.md.
    Tudo é desenhado num mundo de 390 de largura (a altura A varia, mínimo 600) e escalado para a tela. */
+'use strict';
 {
   const COR = {
     vermelho: '#b3192a', vivo: '#d63345', escuro: '#7d0f1d', neve: '#fff8ef', tinta: '#33110f',
@@ -601,7 +602,7 @@
       }
       function partida(dt) {
         J.ronco -= dt; if (J.tf > .35 && J.tf < 2.1 && J.ronco <= 0) { ctx.som('motor'); ctx.vibrar(18); J.ronco = J.pegou ? .09 : .24; if (!J.pegou) fumaca(34, A * .5 - 66, 2) }
-        if (!J.pegou && J.tf > .95) { J.pegou = true; const bonus = J.limpo ? 60 : 30; ctx.somar(bonus); J.bonus = bonus; ctx.som('vitoria'); ctx.vibrar([80, 40, 120]); faiscas(195, A * .5 - 40, 34) }
+        if (!J.pegou && J.tf > .95) { J.pegou = true; const bonus = J.limpo ? 60 : 6 * IDS.filter(id => J.partes[id] === 'bom').length; ctx.somar(bonus); J.bonus = bonus; ctx.som('vitoria'); ctx.vibrar([80, 40, 120]); faiscas(195, A * .5 - 40, 34) }
         if (J.pegou && J.tf < 2.2 && Math.random() < dt * 26) faiscas(40 + voo(), A * .5 + 20, 1);
         if (J.tf > DUR.partida) { J.volta++; J.partes = inteiro('quebrado'); J.novo = null; irPara('treno'); ctx.som('neve'); fumaca(100, A * .5, 12); J.tremor = calmo ? 0 : .8 }
       }
@@ -615,9 +616,9 @@
         if (J.fase === 'treno') { const [x, y] = LUGAR[atual()], p = calmo ? 0 : Math.sin(t * 9) * 4; bola(g, x, y, 34 + p); g.setLineDash([12, 8]); g.lineDashOffset = -t * 30; g.strokeStyle = COR.tinta; g.lineWidth = 9; g.stroke(); g.strokeStyle = COR.ouro; g.lineWidth = 5; g.stroke(); g.setLineDash([]) }
         g.restore();
         if (J.fase === 'partida') {
-          if (J.pegou) { cartaz(J.limpo ? 'O motor pegou!' : 'Pegou no tranco!', 58, 48, COR.ouro, (J.tf - .95) / .3); cartaz('+' + J.bonus, 104, 30, COR.neve, (J.tf - 1.1) / .3); if (J.tf > 1.9) cartaz('Volta ' + (J.volta + 2) + ': mais rápido!', A * .5 + 10, 38, COR.neve, (J.tf - 1.9) / .3) }
+          if (J.pegou) { cartaz(J.limpo ? 'O motor pegou!' : 'Pegou no tranco!', 58, 48, COR.ouro, (J.tf - .95) / .3); if (J.bonus) cartaz('+' + J.bonus, 104, 30, COR.neve, (J.tf - 1.1) / .3); if (J.tf > 1.9) cartaz('Volta ' + (J.volta + 2) + ': mais rápido!', A * .5 + 10, 38, COR.neve, (J.tf - 1.9) / .3) }
           else cartaz('Dando a partida…', 58, 42, COR.neve, J.tf / .25);
-        } else if (J.fase === 'fim') { cartaz('Fim do expediente!', 54, 44, COR.ouro, J.tf / .3); cartaz(J.acertos + (J.acertos === 1 ? ' conserto feito' : ' consertos feitos'), 98, 26, COR.neve, J.tf / .3) }
+        } else if (J.fase === 'fim') { cartaz('Fim do expediente!', 96, 44, COR.ouro, J.tf / .3); cartaz(J.acertos + (J.acertos === 1 ? ' conserto feito' : ' consertos feitos'), 142, 28, COR.neve, J.tf / .3) }
         else if (J.fase === 'treno' && J.passo === 0 && J.volta) { cartaz('Quebrou de novo!', 52, 46, COR.neve, J.tf / .25); cartaz('Volta ' + (J.volta + 1), 96, 26, COR.ouro, J.tf / .25) }
         else { cartaz(J.fase === 'espera' ? 'O trenó quebrou!' : 'Conserto ' + (J.passo + 1) + ' de 6', 52, 44, COR.neve); cartaz('Volta ' + (J.volta + 1), 94, 26, COR.ouro) }
         fichas(t);

@@ -106,8 +106,8 @@
       forma(g, COR.neve, () => { g.moveTo(x, t); g.lineTo(x + w * .34, t + h * .14); g.lineTo(x, t + h * .11); g.lineTo(x - w * .5, t + h * .21); });
     }
   }
-  function pintarFundo(M, dpr) {
-    const c = document.createElement('canvas'); c.width = M.l * dpr; c.height = M.a * dpr;
+  function pintarFundo(c, M, dpr) {
+    c.width = M.l * dpr; c.height = M.a * dpr;
     const g = c.getContext('2d'); g.scale(dpr, dpr); const { l, a, gelo, agua, chao, furo } = M;
     const faixa = (y1, y2, cores) => { const d = g.createLinearGradient(0, y1, 0, y2); cores.forEach((k, i) => d.addColorStop(i / (cores.length - 1), k)); return d; };
     // céu de fim de tarde, sol baixo à esquerda
@@ -142,7 +142,6 @@
       forma(g, '#a9dcea', () => caixa(g, x1, gelo, x2 - x1, 24, 7)); forma(g, '#6fbcd3', () => caixa(g, x1, gelo + 15, x2 - x1, 9, 4)); forma(g, COR.neve, () => caixa(g, x1, gelo - 5, x2 - x1, 12, 6));
     }
     forma(g, '#e4f6fa', () => { for (let i = 0; i < 9; i++) { const xx = l * (i * .117 + .03); if (Math.abs(xx - furo) < m + 12) continue; g.moveTo(xx, gelo + 24); g.lineTo(xx + 10, gelo + 24); g.lineTo(xx + 4, gelo + 33 + i % 3 * 5); g.closePath(); } });
-    return c;
   }
 
   /* ---------- pescador e balde ---------- */
@@ -207,8 +206,10 @@
     montar(ctx) {
       const v = ctx.tela(), g = v.g, calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
       v.c.setAttribute('role', 'img'); v.c.setAttribute('aria-label', 'Lago congelado com pescador e peixes');
-      let M, fundo;
-      const medir = () => { if (!v.l || !v.a) return; M = medidas(v.l, v.a); fundo = pintarFundo(M, Math.min(2, devicePixelRatio || 1)); };
+      let M;
+      const fundo = document.createElement('canvas'); // camada própria: o cenário não é repintado a cada quadro
+      fundo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'; v.c.before(fundo);
+      const medir = () => { if (!v.l || !v.a) return; M = medidas(v.l, v.a); pintarFundo(fundo, M, Math.min(2, devicePixelRatio || 1)); };
       v.aoMudar = medir; medir();
 
       const roteiro = criarRoteiro(ctx.aleatorio, ctx.duracao);
@@ -372,8 +373,8 @@
         if (!M) return; relogio = t; const T = tempo(), k = escala();
         if (ctx.rolando()) simular(dt, T);
         if (relogio > animoAte) animo = 'normal';
-        g.save(); if (tremor > 0) { tremor -= dt; g.translate(Math.sin(t * 90) * tremor * 14, Math.cos(t * 75) * tremor * 10); }
-        g.drawImage(fundo, 0, 0, v.l, v.a);
+        if (tremor > 0) { tremor -= dt; fundo.style.transform = v.c.style.transform = tremor > 0 ? `translate(${Math.sin(t * 90) * tremor * 14}px,${Math.cos(t * 75) * tremor * 10}px) scale(1.03)` : ''; }
+        g.clearRect(0, 0, v.l, v.a);
 
         // neve no céu
         g.fillStyle = '#fff'; g.beginPath();
@@ -403,7 +404,7 @@
           const sobe = (1.5 - o.vida) * 22, tam = o.tam * Math.min(1, .5 + (1.5 - o.vida) * 5); g.globalAlpha = Math.min(1, o.vida * 3); g.font = tam + 'px ' + FONTE; g.textAlign = 'center'; g.textBaseline = 'middle';
           g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = '#061a33'; const x = limitar(o.x, g.measureText(o.t).width / 2 + 10, v.l - g.measureText(o.t).width / 2 - 10); g.strokeText(o.t, x, o.y - sobe); g.fillStyle = o.cor; g.fillText(o.t, x, o.y - sobe); g.globalAlpha = 1;
         }
-        g.restore(); desenharFaixa();
+        desenharFaixa();
       });
     }
   });
