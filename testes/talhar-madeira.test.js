@@ -38,6 +38,8 @@ async function jogar(tam) {
   const foto = async nome => pasta && p.screenshot({ path: path.join(pasta, `${tam.width}-${nome}.png`) });
   const { p, erros, fechar } = await abrir('talhar-madeira', { viewport: tam });
   await p.waitForTimeout(500); await foto('0-inicio');
+  // anota o fim na própria página: um toque atrasado do robô pode acertar "Jogar de novo"
+  await p.evaluate(() => { const i = setInterval(() => { const s = Natal._estado(); if (s.fase === 'fim') { window.fimDaRodada = Object.values(s.pts)[0]; clearInterval(i); } }, 5); });
   const d = await dedo(p); let de = null, fotos = {}, invadiu = false, ultima = -1, trocas = 0, inicio = Date.now(), fase = '';
   for (;;) {
     const e = await estado(p); if (!e) break;
@@ -58,9 +60,9 @@ async function jogar(tam) {
     de = { x: alvo.x, y: alvo.y };
   }
   await p.waitForTimeout(500); await foto('fim');
-  const s = await p.evaluate(() => Natal._estado().fase);
-  console.log(tam.width, 'fase', s, 'pontos', await pontos(p), 'peças', ultima, 'trocas', trocas, 'erros', erros);
-  assert.equal(s, 'fim'); assert(ultima >= 2, 'poucas peças'); assert(await pontos(p) > 100); assert.deepEqual(erros, []);
+  const total = await p.evaluate(() => window.fimDaRodada);
+  console.log(tam.width, 'pontos no fim', total, 'peças', ultima, 'trocas', trocas, 'erros', erros);
+  assert(total > 100, 'a rodada tem de terminar com pontos'); assert(ultima >= 2, 'poucas peças'); assert.deepEqual(erros, []);
   await fechar();
 }
 

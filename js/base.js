@@ -171,10 +171,12 @@ const Natal = (() => {
     $('#aviso').classList.remove('on');
     if (tv) return vTV();
     const m = mediaTimes(), v = m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!';
-    if (vFim.r !== S.rodada) { vFim.r = S.rodada; som('vitoria'); vibrar([80, 60, 160]) }
+    if (vFim.r !== S.rodada) { vFim.r = S.rodada; vFim.livre = Date.now() + 900; som('vitoria'); vibrar([80, 60, 160]) }
     manter(() => tela(`<div class="pag"><h1>${solo ? 'Fim do treino' : v}</h1>${solo ? '' : `<div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div>`}${rank(S.pts)}
       ${dono ? '<button class="ouro" id="prox">Próximo jogo</button><button id="dnv">Jogar de novo</button>' : '<p>Aguarde o próximo jogo.</p>'}</div>`));
-    if (dono) { $('#prox').onclick = voltarSala; $('#dnv').onclick = () => escolher(S.jogo) }
+    if (dono) { $('#prox').onclick = voltarSala; $('#dnv').onclick = () => escolher(S.jogo);
+      const bs = [$('#prox'), $('#dnv')], espera = vFim.livre - Date.now(); // ignora o último toque do jogo
+      if (espera > 0) { bs.forEach(b => { b.disabled = true }); setTimeout(() => bs.forEach(b => { b.disabled = false }), espera) } }
   }
 
   /* ---------- rodada ---------- */

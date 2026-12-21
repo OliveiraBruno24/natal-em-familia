@@ -322,7 +322,7 @@
 
     let bloco = criarBloco(0), proximo = null, base = ctx.pontos();
     let fase = 'entra', inicio = 0;                 // entra > talha > lixa > voa (ou quebra)
-    let dedo = null, ponta = null, jaTalhou = false, nota = 0;
+    let dedo = null, ponta = null, jaTalhou = false, nota = 0, feridaNova = 0;
     const lascas = [], textos = [], prateleira = [];
     const ultimo = { som: 0, vibra: 0, dano: 0, lixa: 0 };
     let L = {}, fundo, serragem, agora = 0;
@@ -394,6 +394,15 @@
       g.fillStyle = cor; g.fillText(texto, x, y);
     }
 
+    function etiqueta(g, texto, tam, y, titulo) { // plaquinha clara abaixo do bloco
+      letra(g, tam, titulo);
+      const r = tam * .55 + 8, meia = g.measureText(texto).width / 2 + 2;
+      g.fillStyle = '#33110f66'; g.fillRect(v.l / 2 - meia, y + r, meia * 2, 3);
+      g.fillStyle = '#fff8ef'; g.beginPath();
+      g.arc(v.l / 2 - meia, y, r, Math.PI / 2, -Math.PI / 2); g.arc(v.l / 2 + meia, y, r, -Math.PI / 2, Math.PI / 2); g.fill();
+      g.textAlign = 'center'; g.fillStyle = '#7d0f1d'; g.fillText(texto, v.l / 2, y + tam * .35);
+    }
+
     /* ---------- talhar ---------- */
     const pontosDaPeca = () => 40 * Math.min(1, progresso(bloco) / META) * capricho(bloco);
     function placar(n) { if (Math.round(n) !== ctx.pontos()) ctx.definirPontos(n); }
@@ -408,8 +417,9 @@
       const tx = x, ty = y - DEDO, ms = performance.now();
       soltar(tx, ty, limitar(Math.round((fora + feriu) / 90), 1, 5));
       if (ms - ultimo.som > 75) { ultimo.som = ms; ctx.som('madeira'); }
-      if (feriu > 3 && ms - ultimo.dano > 650) {
-        ultimo.dano = ms; ctx.som('erro'); ctx.vibrar(45);
+      feridaNova += feriu; // junta os arranhões: só avisa quando já custou capricho
+      if (feriu && feridaNova > bloco.area * .003 && ms - ultimo.dano > 650) {
+        ultimo.dano = ms; feridaNova = 0; ctx.som('erro'); ctx.vibrar(45);
         textos.push({ texto: 'Lascou!', x: limitar(tx, 60, v.l - 60), y: ty - 26, t: 0, cor: '#ff9a8f' });
       } else if (ms - ultimo.vibra > 110 && ms - ultimo.dano > 150) { ultimo.vibra = ms; ctx.vibrar(8); }
       placar(base + pontosDaPeca());
@@ -431,7 +441,7 @@
     }
     function trocar(indice) {
       bloco = proximo && proximo.indice === indice ? proximo : criarBloco(indice);
-      proximo = null; mudar('entra');
+      proximo = null; feridaNova = 0; mudar('entra');
     }
 
     ctx.evento(v.c, 'pointerdown', ev => {
@@ -453,7 +463,7 @@
     function desenharPeca(g, x, y, lado, topo) {
       const k = lado / 350;
       g.globalAlpha = .38; g.drawImage(bloco.lado.c, x + 9 * k, y + 15 * k, lado, lado); g.globalAlpha = 1;
-      for (let i = 3; i > 0; i--) g.drawImage(bloco.lado.c, x + i * k, y + i * 2.7 * k, lado, lado);
+      for (const i of [2, 1]) g.drawImage(bloco.lado.c, x + i * 1.5 * k, y + i * 3.8 * k, lado, lado);
       g.drawImage(bloco.luz.c, x - 1.1 * k, y - 1.1 * k, lado, lado);
       if (topo) g.drawImage(topo, x, y, lado, lado);
     }
@@ -518,11 +528,7 @@
       const c = (t * .45) % 1, y = L.y + L.lado * (.18 + .6 * (c < .5 ? c * 2 : 2 - c * 2)), x = L.x + L.lado * .09;
       desenharFormao(g, x, y, FORMOES[formao], false);
       g.fillStyle = '#fff8efcc'; g.beginPath(); g.arc(x, y + DEDO + 8, 17, 0, TAU); g.fill();
-      const texto = 'Raspe só a madeira escura', yy = L.y + L.lado + 36;
-      letra(g, 17); const w = g.measureText(texto).width + 32;
-      g.fillStyle = '#fff8ef'; g.beginPath();
-      g.arc((v.l - w) / 2 + 17, yy, 17, Math.PI / 2, -Math.PI / 2); g.arc((v.l + w) / 2 - 17, yy, 17, -Math.PI / 2, Math.PI / 2); g.fill();
-      g.textAlign = 'center'; g.fillStyle = '#7d0f1d'; g.fillText(texto, v.l / 2, yy + 6);
+      etiqueta(g, 'Raspe só a madeira escura', 17, L.y + L.lado + 36);
     }
 
     const elogio = n => n >= .97 ? 'Perfeita!' : n >= .85 ? 'Linda!' : n >= .65 ? 'Boa!' : 'Rústica!';
@@ -549,7 +555,7 @@
           g.save(); g.translate(x, y); g.scale(L.e, L.e); g.clip(bloco.fig.contorno);
           g.fillStyle = '#ffffff99'; g.fill(new Path2D(`M${b} 0h14L${b - 16} 100h-14Z`));
           g.fill(new Path2D(`M${b + 18} 0h4L${b - 8} 100h-4Z`)); g.restore();
-          letra(g, 38, true); escrever(g, `${Math.round(nota * 100)}% ${elogio(nota)}`, v.l / 2, y + lado + 38, '#ffc94d');
+          etiqueta(g, `${Math.round(nota * 100)}% ${elogio(nota)}`, 27, y + lado + 32, true);
         }
         if (p >= 1.15) { ctx.som('sino'); mudar('voa'); }
       } else if (fase === 'voa') {
