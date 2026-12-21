@@ -1,6 +1,6 @@
 // Servidor estático + ajuda de teste. Uso: const {abrir}=require('./ferramentas')
 const http = require('http'), fs = require('fs'), path = require('path'), raiz = path.join(__dirname, '..');
-const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
 exports.servir = () => new Promise(r => { const s = http.createServer((q, a) => { const f = path.join(raiz, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!f.startsWith(raiz) || !fs.existsSync(f)) { a.writeHead(404); return a.end() } a.writeHead(200, { 'content-type': tipos[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(a) }).listen(0, '127.0.0.1', () => r({ url: 'http://localhost:' + s.address().port + '/', fechar: () => s.close() })) });
 // abre um jogo em treino num celular simulado, já depois da contagem
 exports.abrir = async (id, op = {}) => {

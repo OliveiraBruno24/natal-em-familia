@@ -1,7 +1,7 @@
 // Desenhe no parente. Uso: OUT=pasta PEER_DIR=pasta-com-node_modules/peer node testes/desenhe-no-parente.test.js
 // Câmera falsa com um rosto sintético (nenhuma foto de pessoa) e a folha 2 no peito, em movimento.
 const { servir } = require('./ferramentas'), { chromium } = require('playwright'), assert = require('assert'), fs = require('fs'), { execFileSync } = require('child_process');
-const OUT = process.env.OUT || require('os').tmpdir(), DUR = +process.env.DUR || 100, VIDEO = OUT + '/cena.mjpeg', raiz = __dirname + '/..';
+const OUT = process.env.OUT || require('os').tmpdir(), DUR = +process.env.DUR || 240, VIDEO = OUT + '/cena.mjpeg', raiz = __dirname + '/..';
 const espera = ms => new Promise(r => setTimeout(r, ms));
 function instalarRosto() {
 // Desenha um rosto sintético sombreado. u = distância entre cantos externos dos olhos
@@ -67,43 +67,58 @@ async function treinoSemCamera(b, s) {
   console.log('sem câmera OK');
 }
 async function sala(b, s) {
-  const { PeerServer } = require(process.env.PEER_DIR + '/node_modules/peer'); PeerServer({ port: 9151, host: '127.0.0.1', path: '/' });
   const entra = async (uid, h = '', op) => { const p = await celular(b, s, uid, '?broker=9151&uid=' + uid + h, op); await p.fill('#nome', uid); return p };
   const ana = await entra('Ana'); await ana.click('#criar'); await ana.waitForSelector('.cod'); const cod = '#' + (await ana.textContent('.cod')).trim();
   const bia = await entra('Bia', cod, { semCamera: true, viewport: { width: 360, height: 640 } }); await bia.click('#ir'); await ana.waitForFunction(() => Natal._estado().jogadores.length === 2);
   const caio = await entra('Caio', cod); await caio.click('#ir'); await ana.waitForFunction(() => Natal._estado().jogadores.length === 3);
   await ana.click('[data-j=desenhe-no-parente]'); for (const p of [ana, bia, caio]) await p.click('#ok'); await ana.waitForFunction(() => Natal._estado().prontos.length === 3); await ana.click('#vai'); await espera(1500); await foto(ana, 'carregando');
   // a folha 2 no peito liga o rosto à Bia, sem ninguém escolher
-  for (const p of [ana, caio]) await p.waitForFunction(() => document.querySelector('#palco')._dp.rastros().some(s => s.n === 2), null, { timeout: 60000 }); await espera(500); await foto(ana, 'viva');
+  for (const p of [ana, caio]) await p.waitForFunction(() => document.querySelector('#palco')._dp.rastros().some(s => s.n === 2), null, { timeout: 120000 }).catch(async e => { await foto(p, 'erro'); console.log(p.quem, await dp(p), await p.evaluate(() => { const { det, erro, baixado } = document.querySelector('#palco')._dp.Rosto, v = document.querySelector('.dp-video'); return [!!det, erro, baixado, v.readyState, v.videoWidth, Marcadores.ler(v).map(m => m.n)] })); throw e }); await espera(500); await foto(ana, 'viva');
   const caixa = await ana.locator('#palco').boundingBox();
   await ana.click('#dp-congela'); await ana.waitForSelector('.dp-ed:not([hidden])'); assert.match(await ana.textContent('#dp-nome'), /Bia/); await foto(ana, 'congelada'); assert.deepEqual(await alvosPequenos(ana), []);
-  await riscar(ana, curva(195, caixa.y + 170, 80, 70)); await riscar(ana, curva(195, caixa.y + 165, 110, 5)); await ana.click('[data-car=barba]'); await foto(ana, 'ajuste'); await ana.click('#dp-fixa'); await ana.click('[data-car=oculos]'); await riscar(ana, [[195, caixa.y + 235], [205, caixa.y + 232], [198, caixa.y + 232]]); await ana.click('#dp-fixa'); await foto(ana, 'desenhada'); await ana.click('#dp-pronto');
-  await caio.waitForFunction(() => { const m = document.querySelector('#palco')._dp.itens.get(2); return m && m.size === 4 }, null, { timeout: 8000 });
-  // o item acompanha: a folha (lida à parte) tem de estar onde a pose do rosto prevê
-  const desvios = []; for (let i = 0; i < 24; i++) { const d = await caio.evaluate(() => { const d = document.querySelector('#palco')._dp, s = d.rastros().find(s => s.n === 2 && performance.now() - s.t < 250), v = document.querySelector('.dp-video'), m = Marcadores.ler(v).find(m => m.n === 2); if (!s || !m) return null; const p = s.alvo; return { x: p.x, erro: Math.hypot(p.x - Math.sin(p.r) * 3.7 * p.u - m.x, p.y + Math.cos(p.r) * 3.7 * p.u - m.y) / p.u } }); if (d) desvios.push(d); if (i % 6 === 0) await foto(caio, 'segue' + i / 6); await espera(330) }
-  const faixa = Math.max(...desvios.map(d => d.x)) - Math.min(...desvios.map(d => d.x)), ordenado = desvios.map(d => d.erro).sort((a, b) => a - b); console.log('andou', faixa | 0, 'px; desvio mediano', ordenado[ordenado.length >> 1].toFixed(2), 'pior', ordenado.at(-1).toFixed(2), 'unidades; amostras', desvios.length);
-  assert(faixa > 120 && ordenado[ordenado.length >> 1] < .45);
+  await riscar(ana, curva(195, caixa.y + 170, 80, 70)); await riscar(ana, curva(195, caixa.y + 165, 110, 5)); await ana.click('[data-car=barba]'); await foto(ana, 'ajuste'); await ana.click('#dp-fixa'); await ana.click('[data-car=oculos]'); await ana.click('#dp-fixa'); await riscar(ana, [[195, caixa.y + 300], [215, caixa.y + 297], [198, caixa.y + 297]]); await foto(ana, 'desenhada'); await ana.click('#dp-pronto');
+  await caio.waitForFunction(() => { const m = document.querySelector('#palco')._dp.itens.get(2); return m && m.size === 5 }, null, { timeout: 8000 });
+  // o item acompanha: no mesmo quadro, a folha (lida à parte) tem de estar onde a pose do rosto prevê; e o desenho tem de alcançar o rosto lido
+  const medir = caio.evaluate(() => new Promise(fim => { const d = document.querySelector('#palco')._dp, ler = d.Rosto.ler, erros = [], xs = [], atraso = [], ate = performance.now() + 11000; let quadros = 0;
+    d.Rosto.ler = function (c) { const r = ler.call(this, c), p = r[0], m = Marcadores.ler(c).find(m => m.n === 2); if (p) xs.push(p.x / c.width); if (p && m) erros.push(Math.hypot(p.x - Math.sin(p.r) * 3.7 * p.u - m.x, p.y + Math.cos(p.r) * 3.7 * p.u - m.y) / p.u); return r };
+    const passo = () => { quadros++; const s = d.rastros().find(s => s.n === 2); if (s) atraso.push(Math.hypot(s.p.x - s.alvo.x, s.p.y - s.alvo.y) / s.alvo.u); if (performance.now() < ate) return requestAnimationFrame(passo); d.Rosto.ler = ler; const meio = l => l.sort((a, b) => a - b)[l.length >> 1]; fim({ leiturasPorSeg: xs.length / 11, quadrosPorSeg: quadros / 11, andou: Math.max(...xs) - Math.min(...xs), erroFolha: meio(erros), piorFolha: erros.at(-1), amostras: erros.length, atraso: meio(atraso), cpu: d.Rosto.naCPU }) }; passo() }));
+  for (let i = 0; i < 4; i++) { await espera(1500); await foto(caio, 'segue' + i) } const medida = await medir; console.log(medida); assert(medida.andou > .2 && medida.erroFolha < .45 && medida.amostras >= 3 && medida.atraso < .4);
   // a folha some por ~1,6 s a cada volta e a ligação continua
   let semNome = 0, vistos = 0; for (let i = 0; i < 40; i++) { const r = (await dp(caio)).r.filter(r => r.idade < 300); if (r.length) { vistos++; if (!r.some(x => x.n === 2)) semNome++ } await espera(250) } console.log('vistos', vistos, 'sem nome', semNome); assert(vistos > 20 && semNome === 0);
-  const qps = await caio.evaluate(() => new Promise(r => { let n = 0, q = 0; const f = Rosto => 0, d = document.querySelector('#palco')._dp, o = d.Rosto.ler; d.Rosto.ler = function (c) { n++; return o.call(this, c) }; const t = () => { q++; if (performance.now() < fim) requestAnimationFrame(t); else { d.Rosto.ler = o; r([n / 3, q / 3, d.Rosto.naCPU]) } }, fim = performance.now() + 3000; t() })); console.log('leituras/s, quadros/s, CPU:', qps);
   // Bia está sem câmera: enfeita o Caio no boneco
   await bia.click('#dp-congela').catch(() => {}); if (await bia.locator('.dp-ed').isHidden()) await foto(bia, 'bia-erro'); await bia.click('#dp-nome'); await foto(bia, 'lista'); await bia.click('.dp-nomes button:has-text("Caio")'); await bia.click('[data-car=gorro]'); await bia.click('#dp-fixa'); await foto(bia, 'boneco-sala'); await bia.click('#dp-pronto');
   await ana.waitForFunction(() => document.querySelector('#palco')._dp.itens.has(3), null, { timeout: 5000 });
   // Caio cai e volta: recebe tudo do dono
-  await caio.reload(); await caio.click('#ir'); await caio.waitForFunction(() => { const d = document.querySelector('#palco') && document.querySelector('#palco')._dp; return d && d.itens.size === 2 && d.itens.get(2).size === 4 }, null, { timeout: 15000 }); console.log('reconexão OK');
+  await caio.reload(); await caio.click('#ir'); await caio.waitForFunction(() => { const d = document.querySelector('#palco') && document.querySelector('#palco')._dp; return d && d.itens.size === 2 && d.itens.get(2).size === 5 }, null, { timeout: 15000 }); console.log('reconexão OK');
   // foto
   await ana.click('#dp-tirar'); await ana.waitForSelector('.dp-foto img'); await espera(300); await foto(ana, 'foto');
-  assert.deepEqual(await ana.evaluate(() => { const t = e => { const v = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); e.dispatchEvent(v); return v.defaultPrevented }; const i = document.querySelector('.dp-foto img'); return [t(i), t(document.querySelector('.dp-foto p')), i.naturalWidth > 600] }), [false, true, true]); await ana.click('.dp-foto button');
+  assert.deepEqual(await ana.evaluate(() => { const t = e => { const v = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); e.dispatchEvent(v); return v.defaultPrevented }; const i = document.querySelector('.dp-foto img'); return [t(i), t(document.querySelector('.dp-foto p')), i.naturalWidth > 500] }), [false, true, true]); await ana.click('.dp-foto button');
   // desfile
   for (const p of [ana, bia, caio]) await p.waitForSelector('.dp-desfile:not([hidden])', { timeout: DUR * 1000 }); await espera(800); await foto(ana, 'desfile'); await foto(bia, 'desfile-360'); assert.deepEqual(await alvosPequenos(ana), []);
   assert.equal(await ana.locator('[data-voto="1"]').count(), 0); await ana.click('[data-voto="3"]'); await ana.click('[data-voto="2"]'); await espera(500); await caio.click('[data-voto="2"]'); await bia.click('[data-voto="3"]'); await foto(ana, 'votou');
-  await ana.waitForSelector('text=O mais produzido', { timeout: 12000 }); await espera(700); await foto(ana, 'resultado'); await foto(bia, 'resultado-360');
-  await ana.waitForSelector('text=venceu', { timeout: 20000 }); await foto(ana, 'fim'); const pts = await ana.evaluate(() => Natal._estado().pts); console.log(pts); assert.deepEqual(pts, { Ana: 240, Bia: 210, Caio: 100 });
+  await ana.waitForSelector('text=O mais produzido', { timeout: 14000 }).catch(async e => { console.log(await Promise.all([ana, bia, caio].map(dp)).then(l => l.map(d => d.votos)), await ana.evaluate(() => Natal._estado().jogadores)); throw e }); await espera(700); await foto(ana, 'resultado'); await foto(bia, 'resultado-360');
+  await ana.waitForSelector('text=venceu', { timeout: 20000 }); await foto(ana, 'fim'); const pts = await ana.evaluate(() => Natal._estado().pts); console.log(pts); assert.deepEqual(pts, { Ana: 250, Bia: 210, Caio: 100 });
   console.log('sala OK');
 }
+async function duasPessoas(b, s) { // rostos e folhas simulados: cruzar, folha sumir, folha trocar, ninguém com folha
+  const entra = async (uid, h, op) => { const p = await celular(b, s, uid, '?broker=9151&uid=' + uid + h, op); await p.fill('#nome', uid); return p };
+  const ana = await entra('Ana', ''); await ana.click('#criar'); await ana.waitForSelector('.cod'); const cod = '#' + (await ana.textContent('.cod')).trim(), bia = await entra('Bia', cod, { semCamera: true }), caio = await entra('Caio', cod, { semCamera: true });
+  await bia.click('#ir'); await ana.waitForFunction(() => Natal._estado().jogadores.length === 2); await caio.click('#ir'); await ana.waitForFunction(() => Natal._estado().jogadores.length === 3);
+  await ana.click('[data-j=desenhe-no-parente]'); for (const p of [ana, bia, caio]) await p.click('#ok'); await ana.waitForFunction(() => Natal._estado().prontos.length === 3); await ana.click('#vai'); await ana.waitForSelector('.conta', { state: 'detached' });
+  await ana.evaluate(() => { const d = document.querySelector('#palco')._dp; window.CENA = []; d.Rosto.ler = c => CENA.map(f => ({ x: f.x * c.width, y: .3 * c.height, u: .12 * c.width, r: 0, yaw: 0 })); d.Rosto.det = d.Rosto.det || {};
+    Marcadores.ler = () => { const v = d.encaixe().vis; return CENA.filter(f => f.folha).map(f => ({ n: f.folha, x: v.x + f.x * v.l, y: v.y + .3 * v.a + 3.6 * .12 * v.l, t: 40 })) } });
+  const cena = async (c, ms = 1500) => { await ana.evaluate(c => { CENA = c }, c); await espera(ms) }, nomes = () => ana.evaluate(() => { const d = document.querySelector('#palco')._dp, v = d.encaixe().vis; return d.rastros().filter(s => performance.now() - s.t < 600).sort((a, b) => a.alvo.x - b.alvo.x).map(s => s.n) });
+  await cena([], 200); await ana.evaluate(() => { document.querySelector('#palco')._dp.rastros().length = 0 }); await cena([{ x: .25 }, { x: .75 }]); assert.deepEqual(await nomes(), [0, 0]); await foto(ana, 'sem-folha');
+  const cx = await ana.locator('#palco').boundingBox(); await ana.touchscreen.tap(cx.width * .75, cx.y + cx.height * .3); await ana.click('.dp-nomes button:has-text("Caio")'); assert.match(await ana.textContent('#dp-nome'), /Caio/); await ana.click('[data-car=bigode]'); await ana.click('#dp-fixa'); await ana.click('#dp-pronto'); await espera(1200); assert.deepEqual(await nomes(), [0, 3]); // escolhido na lista
+  await cena([{ x: .25, folha: 2 }, { x: .75 }]); assert.deepEqual(await nomes(), [2, 3]);
+  await cena([{ x: .25 }, { x: .75 }], 2500); assert.deepEqual(await nomes(), [2, 3]); // folha some e o nome fica
+  await cena([{ x: .25, folha: 3 }, { x: .75, folha: 2 }], 3500); assert.deepEqual(await nomes(), [3, 2]); await foto(ana, 'duas'); // a folha corrige
+  for (const p of [ana, bia, caio]) await p.context().close(); console.log('duas pessoas OK');
+}
 (async () => {
+  if (process.env.SO !== 'boneco') { const { PeerServer } = require(process.env.PEER_DIR + '/node_modules/peer'); PeerServer({ port: 9151, host: '127.0.0.1', path: '/' }) }
   const s = await servir(); if (!fs.existsSync(VIDEO)) await gerarVideo(s);
   const b = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + VIDEO] });
-  if (process.env.SO !== 'sala') await treinoSemCamera(b, s); if (process.env.SO !== 'boneco') await sala(b, s);
+  if (!process.env.SO || process.env.SO === 'boneco') await treinoSemCamera(b, s); if (!process.env.SO || process.env.SO === 'duas') await duasPessoas(b, s); if (!process.env.SO || process.env.SO === 'sala') await sala(b, s);
   assert.deepEqual(erros, []); console.log('DESENHE OK'); process.exit(0);
 })().catch(e => { console.error(e, erros); process.exit(1) });

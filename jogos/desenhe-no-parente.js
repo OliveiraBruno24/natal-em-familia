@@ -180,7 +180,7 @@
   .dp-fila{display:flex;gap:6px;justify-content:space-between}.dp-fila button{flex:1;padding:4px;min-height:46px;min-width:44px;font-size:15px}
   .dp-fila .dp-cor{border:3px solid #fff8ef55;box-shadow:none}.dp-fila .dp-gros{background:#0003;box-shadow:none;display:grid;place-items:center}.dp-gros i{display:block;border-radius:99px;background:#fff8ef}
   .dp-fila [aria-pressed=true]{outline:3px solid #ffc94d;outline-offset:1px}.dp-fila .dp-acao{flex:1.9}
-  .dp-car{background:#fff8ef;display:grid;place-items:center;min-height:56px!important}.dp-car canvas{width:52px;height:48px;display:block}
+  .dp-car{background:#e9c9c3;display:grid;place-items:center;min-height:56px!important}.dp-car canvas{width:52px;height:48px;display:block}
   .dp-modal{position:absolute;inset:0;z-index:20;background:#33110fe0;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:18px}
   .dp-modal h2{font-size:28px;text-align:center}
   .dp-rola{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
@@ -273,7 +273,7 @@
       if (!sincronizado) { const pedir = () => sincronizado || ctx.enviar('pede', 1); ctx.depois(200 + ctx.eu.n * 60, pedir); ctx.depois(6000, pedir); ctx.depois(14000, () => { sincronizado = true }) }
 
       /* ---------- pontos: 10 por item (até 8 por pessoa, 400 no total), 100 por voto, 200 por enfeitar o vencedor ---------- */
-      let melhorItens = 0;
+      let melhorItens = 0, adiantado = false;
       const contagem = () => { const c = new Map(); for (const [a, n] of votos) if (gente.has(a) && gente.has(n)) c.set(n, (c.get(n) || 0) + 1); return c };
       const vencedores = () => { const c = contagem(), m = Math.max(0, ...c.values()); return m ? [...c].filter(([, v]) => v === m).map(([n]) => n) : [] };
       const enfeitei = n => listaDe(n).some(i => i.a === ctx.eu.n);
@@ -286,7 +286,7 @@
 
       /* ---------- câmera: o vídeo cobre a tela, como object-fit: cover ---------- */
       const alturaCena = () => desfile ? Math.round(T.a * .4) : T.a;
-      function encaixe() { const L = video.videoWidth, A = video.videoHeight, l = T.l, a = alturaCena(), k = Math.max(l / L, a / A); return { k, x: (l - L * k) / 2, y: (a - A * k) / 2, vis: { x: (L - l / k) / 2, y: (A - a / k) / 2, l: l / k, a: a / k } } }
+      function encaixe() { const L = video.videoWidth, A = video.videoHeight, l = T.l, a = alturaCena(), k = Math.max(l / L, a / A), alto = desfile ? .15 : .5; return { k, x: (l - L * k) / 2, y: (a - A * k) * alto, vis: { x: (L - l / k) / 2, y: (A - a / k) * alto, l: l / k, a: a / k } } }
       const paraTela = (p, e) => ({ ...p, x: p.x * e.k + e.x, y: p.y * e.k + e.y, u: p.u * e.k });
       const temVideo = () => modo === 'camera' && video.readyState >= 2 && video.videoWidth > 0;
       if (ctx.stream) {
@@ -297,10 +297,15 @@
       ctx.aoLimpar(() => { video.srcObject = null });
 
       const quadroDet = document.createElement('canvas'), gDet = quadroDet.getContext('2d'); let proxDet = 0, proxFolha = 0, vazio = 0, perto = false, memoria = null;
+      // celular lento: em vez do vídeo solto (que correria na frente do desenho), mostra o próprio quadro analisado
+      const quadroVisto = document.createElement('canvas'), gVisto = quadroVisto.getContext('2d'); let lento = false, temVisto = false;
+      let ultimaDet = 0, ritmo = 70; const folga = () => Math.min(1500, Math.max(400, ritmo * 2.5)); // em celular lento, espera mais antes de achar que o rosto sumiu
       function copiar(c, g, r, max) { const e = Math.min(1, max / Math.max(r.l, r.a)), l = Math.max(2, Math.round(r.l * e)), a = Math.max(2, Math.round(r.a * e)); if (c.width !== l || c.height !== a) { c.width = l; c.height = a } g.drawImage(video, r.x, r.y, r.l, r.a, 0, 0, l, a); return e }
       const lerRostos = (c, r, e) => Rosto.ler(c).map(p => ({ ...p, x: r.x + p.x / e, y: r.y + p.y / e, u: p.u / e })); // em pixels do vídeo
       function detectar() {
-        const v = encaixe().vis, r = perto ? { x: v.x + v.l / 4, y: v.y + v.a / 4, l: v.l / 2, a: v.a / 2 } : v, e = copiar(quadroDet, gDet, r, 960), inicio = performance.now(), poses = lerRostos(quadroDet, r, e);
+        const v = encaixe().vis, r = perto ? { x: v.x + v.l / 4, y: v.y + v.a / 4, l: v.l / 2, a: v.a / 2 } : v, inicio = performance.now(), e = copiar(quadroDet, gDet, r, 960); if (lento) { copiar(quadroVisto, gVisto, v, 960); temVisto = true }
+        const poses = lerRostos(quadroDet, r, e);
+        if (inicio - ultimaDet < 3000) ritmo += (inicio - ultimaDet - ritmo) * .3; ultimaDet = inicio; lento = ritmo > (lento ? 95 : 140); if (!lento) temVisto = false;
         proxDet = performance.now() + Math.max(8, Math.min(200, Math.max(62, (performance.now() - inicio) * 2) - (performance.now() - inicio)));
         // longe demais: procura no meio da imagem com o dobro da resolução
         if (!poses.length) { if (++vazio >= 8) { perto = !perto; vazio = 0 } } else { vazio = 0; if (perto && poses[0].u > r.l * .25) perto = false }
@@ -314,14 +319,14 @@
           s.vx = parado ? 0 : (p.x - s.alvo.x) / dt; s.vy = parado ? 0 : (p.y - s.alvo.y) / dt; if (dt > .4) s.p = { ...p }; s.alvo = p; s.t = t;
         });
         poses.forEach((p, i) => { if (!usados.has(i)) rastros.push({ alvo: p, p: { ...p }, vx: 0, vy: 0, t, n: 0, cand: 0 }) });
-        rastros = rastros.filter(s => t - s.t < (s.n ? 1800 : 500));
+        rastros = rastros.filter(s => t - s.t < (s.n ? 1800 : folga() + 100));
         const vivos = rastros.filter(s => t - s.t < 100);
         if (ctx.solo) vivos.forEach(s => ligar(s, 1));
         else if (memoria && t < memoria.ate && vivos.length === 1 && !vivos[0].n && !rastros.some(s => s.n === memoria.n)) ligar(vivos[0], memoria.n); // acabou de desenhar e voltou a apontar
       }
       function ligar(s, n) { rastros.forEach(o => { if (o !== s && o.n === n) o.n = 0 }); s.n = n; s.cand = 0 }
       function lerFolhas() { // recorta só a região do peito dos rostos vistos agora
-        const t = performance.now(), v = rastros.filter(s => t - s.t < 400); if (!v.length) return; let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
+        const t = performance.now(), v = rastros.filter(s => t - s.t < folga()); if (!v.length) return; let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
         for (const { alvo: p } of v) { const cx = p.x - Math.sin(p.r) * 3.6 * p.u; x0 = Math.min(x0, cx - 2.8 * p.u); x1 = Math.max(x1, cx + 2.8 * p.u); y0 = Math.min(y0, p.y + p.u); y1 = Math.max(y1, p.y + 7.5 * p.u) }
         x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(video.videoWidth, x1); y1 = Math.min(video.videoHeight, y1); if (x1 - x0 < 24 || y1 - y0 < 24) return;
         const pares = [], sF = new Set(), sR = new Set();
@@ -331,7 +336,7 @@
         }
         pares.sort((a, b) => a[0] - b[0]).forEach(([, n, s]) => {
           if (sF.has(n) || sR.has(s)) return; sF.add(n); sR.add(s); if (s.n === n) { s.cand = 0; return }
-          if (!s.n && !rastros.some(o => o.n === n && t - o.t < 400) || s.cand === n) ligar(s, n); else s.cand = n; // trocar uma ligação pede duas leituras iguais
+          if (!s.n && !rastros.some(o => o.n === n && t - o.t < folga()) || s.cand === n) ligar(s, n); else s.cand = n; // trocar uma ligação pede duas leituras iguais
         });
       }
 
@@ -433,7 +438,7 @@
       }
 
       /* ---------- desfile e votação ---------- */
-      function avatar(c, n) { const g = c.getContext('2d'), l = c.width, a = c.height; g.clearRect(0, 0, l, a); const p = { x: l / 2, y: a * .52, u: l * .32, r: 0, yaw: 0 }; pintarBoneco(g, p); pintarItens(g, listaDe(n), p) }
+      function avatar(c, n) { const g = c.getContext('2d'), l = c.width, a = c.height; g.clearRect(0, 0, l, a); const p = { x: l / 2, y: a * .52, u: l * .25, r: 0, yaw: 0 }; pintarBoneco(g, p); pintarItens(g, listaDe(n), p) }
       function pintarDesfile() {
         const d = $('.dp-desfile'), outros = [...gente.values()].filter(j => j.n !== ctx.eu.n && (j.on || itens.has(j.n))).sort((a, b) => listaDe(b.n).length - listaDe(a.n).length); const rola = $('.dp-cartas'), y = rola ? rola.scrollTop : 0;
         if (fechado) {
@@ -445,26 +450,28 @@
         d.querySelectorAll('[data-av]').forEach(c => avatar(c, +c.dataset.av)); const r = $('.dp-cartas'); if (r) r.scrollTop = y;
       }
       ctx.evento($('.dp-desfile'), 'click', e => { const b = e.target.closest('[data-voto]'); if (!b || fechado) return; votos.set(ctx.eu.n, +b.dataset.voto); votoPendente = +b.dataset.voto; ctx.som('ponto'); ctx.vibrar(30); pintarDesfile(); conferirVotos() });
-      function abrirDesfile() { desfile = true; if (modal && !modal.matches('.dp-foto')) fecharModal(); fecharEdicao(); video.style.height = '40%'; $('.dp-desfile').hidden = false; $('.dp-base').hidden = true; $('#dp-tirar2').hidden = false; ctx.som('vitoria'); atualizarVisor(); pintarDesfile() }
+      const quemEsta = () => [...gente.values()].map(j => j.n + j.nome + j.on).join();
+      function abrirDesfile() { desfile = true; assinatura = quemEsta(); if (modal && !modal.matches('.dp-foto')) fecharModal(); fecharEdicao(); video.style.height = '40%'; video.style.objectPosition = '50% 15%'; temVisto = false; // corta mais embaixo, para não perder os chapéus
+        $('.dp-desfile').hidden = false; $('.dp-base').hidden = true; $('#dp-tirar2').hidden = false; ctx.som('vitoria'); atualizarVisor(); pintarDesfile() }
       function conferirVotos() { // todos votaram: adianta o resultado
-        if (fechado) { pontuar(); pintarDesfile(); return }
-        const on = [...gente.values()].filter(j => j.on); if (desfile && on.length > 1 && on.every(j => votos.has(j.n))) ctx.depois(2500, () => { if (!fechado) { fecharVotos(); ctx.depois(RESULTADO * 1000, ctx.terminar) } });
+        if (fechado) { pontuar(); pintarDesfile(); return } if (adiantado) return;
+        const on = [...gente.values()].filter(j => j.on); if (desfile && on.length > 1 && on.every(j => votos.has(j.n))) adiantado = true, ctx.depois(2500, () => { if (!fechado) { fecharVotos(); ctx.depois(RESULTADO * 1000, ctx.terminar) } });
       }
       function fecharVotos() { fechado = true; ctx.som('sino'); pontuar(); pintarDesfile() }
-      let assinatura = '';
+      let assinatura = ''; ctx.cada(4000, () => { if (desfile && !fechado && votos.has(ctx.eu.n)) votoPendente = votos.get(ctx.eu.n) }); // repete o voto, caso a rede tenha perdido
       ctx.cada(300, () => {
         if (!desfile && ctx.rolando() && ctx.restante() <= DESFILE) abrirDesfile(); if (desfile && !fechado && ctx.restante() <= RESULTADO) fecharVotos();
-        const s = [...gente.values()].map(j => j.n + j.nome + j.on).join(); if (desfile && !fechado && s !== assinatura) { assinatura = s; pintarDesfile(); conferirVotos() }
+        if (desfile && !fechado) { const s = quemEsta(); if (s !== assinatura) { assinatura = s; pintarDesfile() } conferirVotos() }
         if (desfile) mudou.forEach(n => raiz.querySelectorAll(`[data-av="${n}"]`).forEach(c => avatar(c, n))); mudou.clear(); atualizarVisor();
       });
 
       /* ---------- textos da tela ao vivo ---------- */
       function atualizarVisor() {
-        const carregando = modo === 'camera' && !Rosto.det && !Rosto.erro, falhou = modo === 'camera' && !!Rosto.erro, t = performance.now(), vistos = rastros.filter(s => t - s.t < 400);
+        const carregando = modo === 'camera' && !Rosto.det && !Rosto.erro, falhou = modo === 'camera' && !!Rosto.erro, t = performance.now(), vistos = rastros.filter(s => t - s.t < folga());
         const novo = edicao ? 'edita' + !!sel : carregando ? 'carga' : falhou ? 'falhou' : modo === 'boneco' ? 'boneco' : !vistos.length ? 'procura' : vistos.some(s => s.n) ? 'pronto' : 'quem';
         const sub = Math.min(99, Math.round(Rosto.baixado / Rosto.total * 100)); $('.dp-dica').style.top = edicao ? $('.dp-cab').offsetHeight + 8 + 'px' : '12px'; $('.dp-dica').hidden = desfile || novo === 'editafalse' && !!meusAqui().length;
         if (novo !== visor) {
-          visor = novo; const vazioAinda = 'Desenhe com o dedo ou use um carimbo';
+          visor = novo; const vazioAinda = 'Use o dedo ou um carimbo';
           $('#dp-dica').innerHTML = { editafalse: vazioAinda, editatrue: 'Arraste para encaixar', carga: 'Preparando a câmera mágica: <b></b><div class="dp-barra"><i></i></div>', falhou: 'O rastreio não carregou. Desenhe no boneco.', boneco: 'Sem câmera: enfeite o boneco', procura: 'Aponte para o rosto de alguém', pronto: 'Toque no rosto para enfeitar', quem: 'Toque no rosto e diga quem é' }[novo];
           $('#dp-tentar').hidden = novo !== 'falhou'; $('#dp-congela').textContent = novo === 'carga' || novo === 'falhou' || novo === 'boneco' ? 'Desenhar no boneco' : 'Congelar e desenhar';
         }
@@ -490,9 +497,10 @@
         const g = T.g, t = performance.now(); agora = seg; g.clearRect(0, 0, T.l, T.a); if (edicao) return pintarEdicao(g); if (modal) return;
         if (modo === 'boneco') { const a = alturaCena(), p = cBoneco(seg), n = donoBoneco(); pintarSala(g, T.l, a, seg); g.save(); g.beginPath(); g.rect(0, 0, T.l, a); g.clip(); pintarBoneco(g, p, true); pintarItens(g, listaDe(n), p); g.restore(); if (!ctx.solo && !desfile) etiqueta(g, nomeDe(n), p.x, p.y + p.u * 2.6, '#33110fd9'); return }
         if (!temVideo()) return;
-        if (Rosto.det && t >= proxDet) detectar(); else if (!ctx.solo && t >= proxFolha && rastros.length) { lerFolhas(); proxFolha = performance.now() + 330 }
-        const e = encaixe(), depois = performance.now(); rastros.forEach(s => {
-          suavizar(s, dt, depois); const idade = depois - s.t; if (idade > 450) return; g.globalAlpha = limitar((450 - idade) / 150, 0, 1); const p = paraTela(s.p, e);
+        // folha e rosto em quadros diferentes; a folha passa na frente quando vence, senão um celular lento nunca a leria
+        if (!ctx.solo && t >= proxFolha && rastros.length) { lerFolhas(); proxFolha = performance.now() + 330 } else if (Rosto.det && t >= proxDet) detectar();
+        const e = encaixe(), depois = performance.now(); if (temVisto) g.drawImage(quadroVisto, 0, 0, T.l, alturaCena()); rastros.forEach(s => {
+          if (temVisto) s.p = { ...s.alvo }; else suavizar(s, dt, depois); const idade = depois - s.t; if (idade > folga()) return; g.globalAlpha = limitar((folga() - idade) / 150, 0, 1); const p = paraTela(s.p, e);
           if (s.n) pintarItens(g, listaDe(s.n), p); if (!desfile && !ctx.solo) { const j = gente.get(s.n); etiqueta(g, j ? j.nome : 'Quem é?', p.x, p.y + p.u * 1.75, j ? (j.time ? '#12694ae6' : '#b3192ae6') : '#33110fd9') }
         }); g.globalAlpha = 1;
       });
