@@ -64,7 +64,7 @@
         for (let k = i + 1; k < 10; k++) {
           const o = pinos[k]; if (!o.vivo) continue;
           // um pino tombando varre mais espaço que um pino em pé
-          const v = chocar(p, o, p.caiu ? R_PINO + .05 * p.giro : R_PINO, o.caiu ? R_PINO + .05 * o.giro : R_PINO, 1, 1, .55);
+          const v = chocar(p, o, p.caiu ? R_PINO + .03 * p.giro : R_PINO, o.caiu ? R_PINO + .03 * o.giro : R_PINO, 1, 1, .55);
           if (v > .1) { derrubar(p); derrubar(o); if (v > .5) batidas.push({ t: n * h, x: o.x, z: o.z, v, tipo: 'pino' }) }
         }
       }
@@ -210,7 +210,7 @@
       faixa(-borda + .03, -MEIA - .05, perto, Z_FUNDO, '#37808f'); faixa(MEIA + .05, borda - .03, perto, Z_FUNDO, '#37808f'); faixa(-MEIA, MEIA, perto, Z_FUNDO, gelo);
       for (let i = -2; i <= 2; i++) faixa(i * .183 - .004, i * .183 + .004, perto, Z_FUNDO, '#9accd6');
       faixa(-.46, -.3, perto, Z_FUNDO, '#ffffff55'); faixa(.1, .16, perto, Z_FUNDO, '#ffffff66');
-      for (let i = -2; i <= 2; i++) { const z = 2.7 - Math.abs(i) * .22; if (z < perto) continue; const p = P(i * .183, 0, z + .3), q = P(i * .183 - .045, 0, z), u = P(i * .183 + .045, 0, z); forma(g, '#e0a12c', [p, q, u]) }
+      if (tipo === 'lancador') for (let i = -2; i <= 2; i++) { const z = 2.7 - Math.abs(i) * .22; if (z < perto) continue; const p = P(i * .183, 0, z + .3), q = P(i * .183 - .045, 0, z), u = P(i * .183 + .045, 0, z); forma(g, '#e0a12c', [p, q, u]) }
       for (let k = 0; k < 24; k++) { const z = -1.8 + k * .35; if (z > Z_FUNDO) break; for (const s of [-1, 1]) { faixa(s * borda - .035, s * borda + .035, z, Math.min(Z_FUNDO, z + .355), k % 2 ? COR.neve : COR.claro, .05) } }
 
       /* pinos e bola, do fundo para a frente */
@@ -296,7 +296,7 @@
   /* ================= GESTO =================
      Android e iPhone discordam no sinal de acceleration, então a força usa só o tamanho do vetor.
      Direção e efeito vêm de deviceorientation (graus nos dois); rotationRate é a reserva. */
-  function criarGesto(ctx, podeLancar, lancar, area) {
+  function criarGesto(ctx, podeSegurar, podeLancar, lancar, area) {
     const iphone = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
     const G = { sensor: false, segurando: false, forca: 0, mira: { d: 0, e: 0 }, dica: 0 };
     let R = null, R0 = null, grav = null, ultimaOri = 0, ultimaMov = 0, giros = [], guinada = 0, pico = 0, picoEm = 0, suaveA = 0, pontos = [], dedo = null;
@@ -304,8 +304,8 @@
       const k = Math.PI / 180, a = Math.sin(al * k), A = Math.cos(al * k), b = Math.sin(be * k), B = Math.cos(be * k), c = Math.sin(ga * k), C = Math.cos(ga * k);
       return [[A * C - a * b * c, -B * a, A * c + C * a * b], [C * a + A * b * c, A * B, a * c - A * C * b], [-B * c, b, B * C]];
     };
-    // rumo de "para a frente": meio-termo entre o topo e as costas do celular; nulo se apontar para o chão
-    const rumo = m => { const x = m[0][1] - m[0][2], y = m[1][1] - m[1][2]; return x * x + y * y < .3 ? null : Math.atan2(x, y) * 180 / Math.PI };
+    // rumo do lançamento: o topo do celular visto de cima ou, se ele está quase em pé, as costas (sem depender da torção)
+    const rumo = m => { const x = m[0][1], y = m[1][1]; return (x * x + y * y > .18 ? Math.atan2(x, y) : Math.atan2(-m[0][2], -m[1][2])) * 180 / Math.PI };
     ctx.evento(window, 'deviceorientation', e => {
       if (e.beta == null || e.gamma == null) return; const N = matriz(e.alpha || 0, e.beta, e.gamma), agora = performance.now(); ultimaOri = agora;
       if (R && G.segurando) {
@@ -329,8 +329,8 @@
     });
     const forcaDe = p => limitar(Math.sqrt(limitar((p - 2.5) / 20, 0, 1)), .15, 1);
     function miraDoBraco() {
-      let g = guinada; if (R && R0 && performance.now() - ultimaOri < 400) { const a = rumo(R0), b = rumo(R); if (a != null && b != null) g = ((b - a + 540) % 360) - 180 }
-      const agora = performance.now(), t = giros.filter(x => agora - x[0] < 380).reduce((s, x) => s + x[1], 0);
+      let g = guinada; if (R && R0 && performance.now() - ultimaOri < 400) g = ((rumo(R) - rumo(R0) + 450) % 180) - 90; // o braço pode passar da vertical: só vale a diferença menor que 90 graus
+      const agora = performance.now(), t = giros.filter(x => agora - x[0] < 600).reduce((s, x) => s + x[1], 0);
       const folga = (v, livre, max) => Math.sign(v) * limitar((Math.abs(v) - livre) / max, 0, 1); return { d: folga(g, 3, 34), e: folga(t, 10, 60) };
     }
     function miraDoDedo() {
@@ -345,7 +345,7 @@
       else { G.dica = performance.now(); ctx.som('erro') }
     }
     ctx.evento(area, 'pointerdown', e => {
-      if (e.target.closest('button') || dedo !== null || !podeLancar()) return; dedo = e.pointerId; try { area.setPointerCapture(dedo) } catch {}
+      if (e.target.closest('button') || dedo !== null || !podeSegurar()) return; dedo = e.pointerId; try { area.setPointerCapture(dedo) } catch {}
       Object.assign(G, { segurando: true, forca: 0, dica: 0, mira: { d: 0, e: 0 } }); R0 = performance.now() - ultimaOri < 400 ? R : null; guinada = pico = suaveA = 0; giros = []; pontos = [{ x: e.clientX, y: e.clientY, t: performance.now() }]; ctx.som('toque'); ctx.vibrar(20);
     });
     ctx.evento(area, 'pointermove', e => { if (e.pointerId !== dedo) return; pontos.push({ x: e.clientX, y: e.clientY, t: performance.now() }); const t = miraDoDedo(); if (t.sobe > 45 && pico < 7) { G.mira = t; G.forca = t.f } });
@@ -356,8 +356,10 @@
   /* ================= JUIZ (só no dono): fila, tempo e resultado oficial ================= */
   const LIMITE = 20;
   function criarJuiz(ctx, T, publicar) {
-    const solo = ctx.solo, E = { v: 0, fila: [], i: -1, rodadas: 1, fase: 'prepara', fim: 0, j: [[], []], fecha: [false, false], pts: {} }, sumiu = {};
-    const pessoas = t => ctx.jogadores().filter(p => p.on && p.time === t).map(p => p.uid), ligado = u => { const p = ctx.jogadores().find(x => x.uid === u); return !!(p && p.on) };
+    const solo = ctx.solo, E = { v: 0, dono: ctx.eu.uid, fila: [], i: -1, rodadas: 1, fase: 'prepara', fim: 0, j: [[], []], fecha: [false, false], pts: {} }, visto = {}, faltas = {}; let ausente = [false, false], inicio = 0;
+    // todo celular manda sinal de vida; quem some por 7 s (caiu, tela apagada) é pulado até voltar
+    const vivo = p => !!p && p.on && (p.uid === ctx.eu.uid || T() - (visto[p.uid] ?? -99) < 7);
+    const pessoas = t => ctx.jogadores().filter(p => p.on && p.time === t).map(p => p.uid), ligado = u => vivo(ctx.jogadores().find(x => x.uid === u));
     const embaralhar = v => { for (let i = v.length - 1; i > 0; i--) { const k = Math.floor(ctx.aleatorio() * (i + 1)); [v[i], v[k]] = [v[k], v[i]] } return v };
     function montarFila() {
       if (solo) { E.rodadas = 5; for (let r = 0; r < 5; r++) E.fila.push({ u: ctx.eu.time ? [null, ctx.eu.uid] : [ctx.eu.uid, null], r }); return }
@@ -368,7 +370,7 @@
     function encaixar() { // quem chegou tarde, ou caiu e voltou sem jogar, entra na rodada atual
       if (solo) return; const atual = E.fila[Math.max(0, E.i)], r = atual ? atual.r : 0;
       for (const p of ctx.jogadores()) {
-        if (!p.on || (E.pts[p.uid] && E.pts[p.uid][r] != null) || E.fila.some((d, i) => i >= E.i && d.r === r && d.u[p.time] === p.uid)) continue;
+        if (!vivo(p) || faltas[p.uid] > 1 || (E.pts[p.uid] && E.pts[p.uid][r] != null) || E.fila.some((d, i) => i >= E.i && d.r === r && d.u[p.time] === p.uid)) continue;
         const vaga = E.fila.find((d, i) => i > E.i && d.r === r && (!d.u[p.time] || !ligado(d.u[p.time])));
         if (vaga) vaga.u[p.time] = p.uid; else { let k = E.fila.length; while (k > E.i + 1 && E.fila[k - 1].r > r) k--; const u = [null, null]; u[p.time] = p.uid; E.fila.splice(k, 0, { u, r }) }
       }
@@ -376,12 +378,11 @@
     function proximo() {
       encaixar(); E.i++; while (E.fila[E.i] && !E.fila[E.i].u.some(u => u && ligado(u))) E.i++;
       E.j = [[], []]; const d = E.fila[E.i]; if (!d || ctx.restante() < 13) { E.fase = 'fim'; E.fim = T(); return publicar(E) }
-      d.u = d.u.map(u => u && ligado(u) ? u : null); E.fecha = d.u.map(u => !u); E.fase = 'prepara'; E.fim = T() + (solo ? 1 : 3.5); publicar(E);
+      d.u = d.u.map(u => u && ligado(u) ? u : null); E.fecha = d.u.map(u => !u); ausente = [false, false]; inicio = T(); E.fase = 'prepara'; E.fim = T() + (solo ? 1 : 3.5); publicar(E);
     }
-    const livre = k => { const j = E.j[k], u = j[j.length - 1]; return !u || T() >= u.t + u.dur };
-    const feito = k => (E.fecha[k] || acabou(E.j[k])) && livre(k);
+    const feito = k => { const j = E.j[k], u = j[j.length - 1]; return (E.fecha[k] || acabou(j)) && (!u || T() >= u.t + u.dur + 1.4) }; // dá tempo de ver o letreiro
     return {
-      E, comecar() { montarFila(); proximo() },
+      E, presente(uid) { visto[uid] = T() }, comecar() { ctx.jogadores().forEach(p => { if (p.on) visto[p.uid] = T() }); montarFila(); proximo() },
       lancar(uid, m) {
         const d = E.fila[E.i]; if (!d || E.fase !== 'joga' || m.i !== E.i) return; const k = d.u.indexOf(uid), J = E.j[k];
         if (k < 0 || E.fecha[k] || acabou(J) || m.b !== J.length || T() > E.fim + 1.5) return; const u = J[J.length - 1]; if (u && T() < u.t + u.dur - .4) return;
@@ -392,11 +393,12 @@
         if (E.i < 0 || E.fase === 'fim') return; const t = T(), d = E.fila[E.i];
         if (E.fase === 'prepara') { if (t >= E.fim) { E.fase = 'joga'; E.fim = t + (solo ? 40 : Math.min(LIMITE, ctx.restante() - 9)); publicar(E) } return }
         if (E.fase === 'joga') {
-          d.u.forEach((u, k) => { if (!u || E.fecha[k]) return; if (ligado(u)) sumiu[u] = 0; else { sumiu[u] = sumiu[u] || t; if (t - sumiu[u] > 4) { E.fecha[k] = true; publicar(E) } } });
+          // caiu no meio do duelo: a pista fecha e a pessoa volta para a fila uma vez
+          if (!solo) d.u.forEach((u, k) => { if (u && !E.fecha[k] && u !== ctx.eu.uid && t > inicio + 2 && !ligado(u)) { E.fecha[k] = ausente[k] = true; faltas[u] = (faltas[u] || 0) + 1; publicar(E) } });
           if (t > E.fim + 1.5 && !E.fecha.every(Boolean)) { E.fecha = [true, true]; publicar(E) }
           if (feito(0) && feito(1)) {
-            d.u.forEach((u, k) => { if (u && ligado(u)) { const P = E.pts[u] = E.pts[u] || []; P[d.r] = P[d.r] || 0 } }); // quem deixou o tempo passar já teve a vez
-            E.fase = 'resultado'; E.fim = t + (solo ? 1.6 : 2.8); publicar(E);
+            d.u.forEach((u, k) => { if (u && !ausente[k]) { const P = E.pts[u] = E.pts[u] || []; P[d.r] = P[d.r] || 0 } }); // quem deixou o tempo passar já teve a vez
+            E.fase = 'resultado'; E.fim = t + (solo ? .6 : 2.4); publicar(E);
           }
         } else if (t >= E.fim) proximo();
       }
@@ -407,7 +409,7 @@
   function criarPartida(ctx) {
     const T = () => ctx.duracao - ctx.restante(), agora = () => performance.now() / 1000, nova = () => ({ jogadas: [], brilho: 0 });
     const M = { E: null, pistas: [nova(), nova()], T, agora, vistas: [criarVista(0), criarVista(1)], gritos: [], aoMudar: null, juiz: null };
-    let enviado = 0, espera = false;
+    let enviado = 0, espera = false, sinal = 0;
     M.pessoa = u => ctx.jogadores().find(p => p.uid === u); M.nome = u => { const p = u && M.pessoa(u); return p ? p.nome : '' };
     M.duelo = () => M.E && M.E.fila[M.E.i]; M.minhaPista = () => { const d = M.duelo(); return d && M.E.fase !== 'fim' ? d.u.indexOf(ctx.eu.uid) : -1 };
     M.ocupada = k => { const j = M.pistas[k].jogadas, u = j[j.length - 1]; return !!u && agora() - u.ini < u.sim.dur + .6 };
@@ -434,14 +436,20 @@
 
     ctx.ouvir('E', E => { if (!ctx.dono && E && Array.isArray(E.fila)) receber(E) });
     ctx.ouvir('L', (p, quem) => { if (!quem || !M.E || p.i !== M.E.i) return; const k = M.duelo() ? M.duelo().u.indexOf(quem.uid) : -1; if (k < 0) return; if (M.pistas[k].jogadas.length === p.b && !acabou(M.pistas[k].jogadas)) por(k, p, agora()); if (M.juiz) M.juiz.lancar(quem.uid, p) });
-    ctx.ouvir('torce', (d, quem) => { if (quem && ICONE[d]) M.gritar(d, quem.nome, quem.time) });
+    ctx.ouvir('torce', (d, quem) => { const p = quem && M.pessoa(quem.uid); if (p && Object.hasOwn(ICONE, d)) M.gritar(d, p.nome, p.time) });
     ctx.ouvir('pede', () => { if (M.juiz && M.juiz.E.i >= 0) publicar(M.juiz.E) });
 
+    ctx.ouvir('aqui', (d, quem) => { if (quem && M.juiz) M.juiz.presente(quem.uid) });
+    // o telão bate ponto; se a TV for desligada de repente, os celulares voltam a mostrar a pista em poucos segundos
+    let sinalTV = null; ctx.ouvir('tela', () => { sinalTV = agora() });
+    M.temTela = () => { if (ctx.solo || !ctx.temTV()) { sinalTV = null; return false } if (sinalTV == null) sinalTV = agora(); return agora() - sinalTV < 6 };
+
     M.largar = () => {
+      if (ctx.tv) { ctx.enviar('tela', 1); ctx.cada(1500, () => ctx.enviar('tela', 1)) }
       if (ctx.dono) { M.juiz = criarJuiz(ctx, T, publicar); M.juiz.comecar(); ctx.cada(120, M.juiz.passo); if (!ctx.solo) ctx.cada(2000, () => publicar(M.juiz.E)) }
       else { ctx.enviar('pede', 1); ctx.cada(2000, () => M.E || ctx.enviar('pede', 1)) }
-      ctx.cada(700, () => { // jogada minha que o juiz não recebeu (queda rápida da rede): manda de novo
-        const k = M.minhaPista(); if (k < 0 || ctx.dono || M.E.fase !== 'joga') return; const J = M.pistas[k].jogadas, n = J.findIndex(j => !j.certo && agora() - j.nasceu > 1.5); if (n >= 0) ctx.enviar('L', { i: M.E.i, b: n, d: J[n].d, f: J[n].f, e: J[n].e });
+      ctx.cada(900, () => { // sinal de vida; e jogada minha que o juiz não recebeu (queda rápida da rede): manda de novo
+        const k = M.minhaPista(); if (ctx.dono || ctx.tv || !M.E) return; if (k >= 0 || agora() - sinal > 2.4) { sinal = agora(); ctx.enviar('aqui', 1, M.E.dono) } if (k < 0 || M.E.fase !== 'joga') return; const J = M.pistas[k].jogadas, n = J.findIndex(j => !j.certo && agora() - j.nasceu > 1.5); if (n >= 0) ctx.enviar('L', { i: M.E.i, b: n, d: J[n].d, f: J[n].f, e: J[n].e });
       });
     };
     let batidaEm = 0; M.somBatida = b => { const t = agora(); if (b.tipo === 'canaleta') ctx.som('neve'); else if (t - batidaEm > .045) { batidaEm = t; ctx.som('madeira') } };
@@ -459,21 +467,22 @@
     return M;
   }
 
-  function faixaCentral(g, l, y, tam, linhas) { const a = tam * (linhas.length > 1 ? 2.5 : 1.6); g.fillStyle = '#33110fe6'; g.fillRect(0, y - a / 2, l, a); g.fillStyle = COR.ouro; g.fillRect(0, y - a / 2, l, 4); g.fillRect(0, y + a / 2 - 4, l, 4); texto(g, linhas[0], l / 2, linhas.length > 1 ? y - tam * .42 : y, tam, COR.ouro, 'center', l * .92); if (linhas[1]) texto(g, linhas[1], l / 2, y + tam * .62, tam * .68, COR.neve, 'center', l * .92) }
+  function faixaCentral(g, l, y, tam, linhas) { linhas = linhas.filter(Boolean); const a = tam * (linhas.length > 1 ? 2.5 : 1.6); g.fillStyle = '#33110fe6'; g.fillRect(0, y - a / 2, l, a); g.fillStyle = COR.ouro; g.fillRect(0, y - a / 2, l, 4); g.fillRect(0, y + a / 2 - 4, l, 4); texto(g, linhas[0], l / 2, linhas.length > 1 ? y - tam * .42 : y, tam, COR.ouro, 'center', l * .92); if (linhas[1]) texto(g, linhas[1], l / 2, y + tam * .62, tam * .68, COR.neve, 'center', l * .92) }
 
   /* ================= CELULAR ================= */
   const ESTILO = `
     .bol-dica{position:absolute;left:16px;right:16px;text-align:center;pointer-events:none;display:grid;gap:6px;justify-items:center;transform:translateY(-100%)}
-    .bol-dica b{font:400 23px/1.1 ${LETRA};background:#33110fe6;color:var(--neve);padding:10px 16px;border-radius:16px}
+    .bol-dica b{text-wrap:balance;font:400 23px/1.1 ${LETRA};background:#33110fe6;color:var(--neve);padding:10px 16px;border-radius:16px}
     .bol-dica span{font-size:15px;font-weight:800;line-height:1.2;background:var(--neve);color:var(--tinta);padding:5px 12px;border-radius:99px}
     .bol-dica .bol-firme{background:var(--ouro)}
     .bol-painel{position:absolute;left:0;right:0;bottom:0;background:var(--escuro);padding:10px 14px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
-    .bol-painel.bol-cheio{top:0;align-content:start;overflow-y:auto;touch-action:pan-y;grid-template-rows:auto auto minmax(0,1fr) auto}
+    .bol-painel.bol-cheio{top:0;align-content:start;grid-template-rows:auto minmax(0,1fr) auto}
+    .bol-meio{overflow-y:auto;touch-action:pan-y;display:grid;gap:8px;align-content:start}
     .bol-vez{font:400 20px/1.15 ${LETRA};text-align:center;color:var(--ouro)} .bol-vez small{display:block;font:700 14px/1.3 Nunito,system-ui,sans-serif;color:var(--neve)}
     .bol-torce{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} .bol-torce button{min-height:62px;padding:4px;font-size:14px;line-height:1.1;display:grid;justify-items:center;align-content:center;color:var(--tinta)} .bol-torce canvas{width:34px;height:34px}
     .bol-cheio .bol-torce button{min-height:92px;font-size:15px} .bol-cheio .bol-torce canvas{width:52px;height:52px}
     .bol-duelo{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;text-align:center;font:400 20px/1.1 ${LETRA}} .bol-duelo div{background:#d63345;border-radius:14px;padding:12px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .bol-duelo div:last-child{background:var(--verde)} .bol-duelo small{display:block;font-size:26px;color:var(--ouro)}
-    .bol-cheio .rank{overflow-y:auto;align-content:start} .bol-cheio .rank li{background:#0003;padding:7px 12px} .bol-cheio .rank li.t1{background:var(--verde)}`;
+    .bol-cheio .rank li{background:#0003;padding:7px 12px} .bol-cheio .rank li.t1{background:var(--verde)}`;
 
   function montar(ctx) {
     ctx.palco.insertAdjacentHTML('beforeend', `<style>${ESTILO}</style>`); const tela = ctx.tela(), g = tela.g, M = criarPartida(ctx); ctx.palco.bol = M; M.gestoPronto = false;
@@ -481,13 +490,16 @@
     let modo = '', terminando = false, avisado = -1, torceu = 0, assinatura = '', chamou = -1;
 
     const pode = () => { const k = M.minhaPista(); return ctx.rolando() && k >= 0 && M.E.fase === 'joga' && M.T() < M.E.fim + .8 && !M.E.fecha[k] && !acabou(M.pistas[k].jogadas) && !M.ocupada(k) };
-    const gesto = criarGesto(ctx, pode, (d, f, e) => { const k = M.minhaPista(); ctx.vibrar(90); M.pistas[k].mao = modo === 'jogo' ? mao() : null; M.lancar(k, d, f, e) }, ctx.palco);
-    const mao = () => modo === 'controle' ? { x: tela.l / 2, y: tela.a * .66, r: Math.min(tela.l * .27, tela.a * .19) } : { x: tela.l / 2, y: tela.a - Math.min(54, tela.a * .085) - 26, r: Math.min(54, tela.a * .085) };
+    const segura = () => pode() || (ctx.rolando() && M.minhaPista() >= 0 && M.E.fase === 'prepara');
+    const gesto = criarGesto(ctx, segura, pode, (d, f, e) => { const k = M.minhaPista(); ctx.vibrar(90); M.pistas[k].mao = modo === 'jogo' ? mao() : null; M.lancar(k, d, f, e) }, ctx.palco);
+    const mao = () => modo === 'controle' ? { x: tela.l / 2, y: tela.a * .68, r: Math.min(tela.l * .27, tela.a * .19) } : { x: tela.l / 2, y: tela.a - Math.min(54, tela.a * .085) - 26, r: Math.min(54, tela.a * .085) };
     const minhaProxima = () => { const u = ctx.eu.uid; for (let i = M.E.i + (M.E.fase === 'resultado' ? 1 : 0); i < M.E.fila.length; i++) if (i > M.E.i && M.E.fila[i].u.includes(u)) return i - M.E.i; return 0 };
     const mostrar = (el, sim, como) => { const d = sim ? como : 'none'; if (el.style.display !== d) { el.style.display = d; el.hidden = !sim } };
 
     M.aoMudar = mudou => {
-      const E = M.E; if (E.fase === 'fim') { if (!terminando) { terminando = true; ctx.som('sino'); ctx.depois(ctx.solo ? 700 : 2200, () => { ctx.definirPontos(M.total(ctx.eu.uid)); ctx.terminar() }) } return }
+      const E = M.E; if (E.fase === 'fim') { if (!terminando) { terminando = true; ctx.som('sino'); ctx.depois(ctx.solo ? 700 : 2200, () => { ctx.definirPontos(M.total(ctx.eu.uid)); ctx.terminar() });
+        // se alguém caiu sem a sala perceber, a base esperaria por essa pessoa até o fim do tempo: o dono encerra
+        if (ctx.dono && !ctx.solo) ctx.depois(8000, () => { const b = document.querySelector('#acaba'); if (b) b.click() }) } return }
       if (ctx.solo) return;
       if (M.minhaPista() >= 0) { if (chamou !== E.i && E.fase !== 'resultado') { chamou = E.i; ctx.som('vai'); ctx.vibrar([250, 100, 250]) } }
       else if (mudou && minhaProxima() === 1 && avisado !== E.i) { avisado = E.i; ctx.som('sino'); ctx.vibrar([200, 100, 200]); ctx.aviso('Prepare-se, você é o próximo!', 3500) }
@@ -507,16 +519,19 @@
         const nota = k => notaDe(M.pistas[k].jogadas.filter(j => M.agora() - j.ini > j.sim.dur)); dados.push(nota(0), nota(1));
         miolo = (d ? `<div class="bol-duelo">${[0, 1].map(k => `<div>${ctx.esc(M.nome(d.u[k]) || 'Vazio')}<small>${nota(k)}</small></div>`).join('x')}</div>` : '') + `<ol class="rank">${placar.map((p, i) => `<li class="t${p.time} ${p.uid === ctx.eu.uid ? 'eu' : ''}"><span class="num">${i + 1}</span>${ctx.esc(p.nome)}<b>${p.pontos}</b></li>`).join('')}</ol>`;
       }
-      const s = dados.join('|'); if (s === assinatura) return; const rola = painel.querySelector('.rank'), y = rola ? rola.scrollTop : 0; const soTexto = !cheio && painel.querySelector('.bol-vez') && assinatura.startsWith(modo); assinatura = s;
-      const vez = `${ctx.esc(a)}<small>${ctx.esc(b)}</small>`; if (soTexto) { painel.querySelector('.bol-vez').innerHTML = vez; return }
-      painel.className = 'bol-painel' + (cheio ? ' bol-cheio' : ''); painel.innerHTML = `<div class="bol-vez">${vez}</div>${miolo}${botoes()}`; ligarBotoes(); if (y) painel.querySelector('.rank').scrollTop = y;
+      const s = dados.join('|'); if (s === assinatura) return;
+      if (!assinatura) { // os botões só são refeitos quando o modo muda, para não perder toques
+        painel.className = 'bol-painel' + (cheio ? ' bol-cheio' : ''); painel.innerHTML = `<div class="bol-vez"></div>${cheio ? '<div class="bol-meio"></div>' : ''}${botoes()}`; ligarBotoes();
+      }
+      assinatura = s; painel.querySelector('.bol-vez').innerHTML = `${ctx.esc(a)}<small>${ctx.esc(b)}</small>`;
+      if (cheio) { const m = painel.querySelector('.bol-meio'), y = m.scrollTop; m.innerHTML = miolo; m.scrollTop = y }
     }
     let dicaAtual = '';
     function atualizarDica(k) {
       const p = M.pistas[k], ja = pode(), errou = performance.now() - gesto.dica < 1800; let h = '';
       if (M.E.fase === 'prepara') h = `<b>É a sua vez!</b>${gesto.sensor ? '<span class="bol-firme">Segure firme o celular!</span>' : ''}`;
       else if (ja && gesto.segurando) h = gesto.sensor ? '<b>Balance o braço e solte!</b><span class="bol-firme">Segure firme o celular!</span>' : '<b>Deslize para cima e solte!</b>';
-      else if (ja) h = gesto.sensor ? `<b>${errou ? 'Balance mais e solte!' : 'Segure a bola, balance e solte'}</b><span>Ou deslize o dedo para cima</span><span class="bol-firme">Segure firme o celular!</span>` : `<b>${errou ? 'Deslize mais para cima!' : 'Deslize a bola para cima'}</b><span>Curve o traço para dar efeito</span>`;
+      else if (ja) h = gesto.sensor ? `<b>${errou ? 'Balance mais e solte!' : 'Segure, balance e solte!'}</b><span>Ou deslize o dedo para cima</span><span class="bol-firme">Segure firme o celular!</span>` : `<b>${errou ? 'Deslize mais para cima!' : 'Deslize a bola para cima'}</b><span>Curve o traço para dar efeito</span>`;
       else if (modo === 'controle') h = M.ocupada(k) ? '<b>Olhe para o telão!</b>' : acabou(p.jogadas) ? '<b>Mandou bem!</b><span>Espere o outro terminar</span>' : '';
       if (h !== dicaAtual) { dicaAtual = h; dica.innerHTML = h } mostrar(dica, !!h, 'grid'); const m = mao(); dica.style.top = Math.round(m.y - m.r - 26) + 'px';
     }
@@ -524,7 +539,7 @@
     ctx.cada(200, () => { if (!M.E) return; if (!painel.hidden) atualizarPainel(); const k = M.minhaPista(); if ((k < 0 || !M.ocupada(k)) && ctx.pontos() !== M.total(ctx.eu.uid)) ctx.definirPontos(M.total(ctx.eu.uid)) });
 
     ctx.quadro((dt, t) => {
-      const { l, a } = tela, agora = M.agora(), k = M.minhaPista(), tv = ctx.temTV() && !ctx.solo, E = M.E;
+      const { l, a } = tela, agora = M.agora(), k = M.minhaPista(), tv = M.temTela(), E = M.E;
       const novo = !E ? 'jogo' : ctx.solo || k >= 0 ? (tv ? 'controle' : 'jogo') : tv ? 'placar' : 'plateia'; if (novo !== modo) { modo = novo; assinatura = '' }
       const meu = k >= 0 ? k : ctx.eu.time; mostrar(painel, modo === 'placar' || modo === 'plateia', 'grid'); if (!painel.hidden && !assinatura) atualizarPainel();
       if (E && k >= 0) atualizarDica(k); else mostrar(dica, false);
@@ -543,7 +558,7 @@
       const p = M.pistas[meu]; p.mira = livre && gesto.segurando && (gesto.forca > 0) ? gesto.mira : null;
       if (modo === 'controle') {
         const T = TIMES[meu]; g.fillStyle = T.escuro; g.fillRect(0, 0, l, a); g.globalAlpha = .5; for (let i = 4; i > 0; i--) { g.globalAlpha = .16; bolinha(g, l / 2, m.y, m.r + i * m.r * .55, T.cor) } g.globalAlpha = 1; M.festejar(l, a, meu);
-        placa(g, 14, 12, l - 28 - (rest != null ? 62 : 0), 50, meu, ctx.eu.nome, p, agora); mapaPinos(g, l / 2, a * .245, Math.min(26, a * .036), M.ocupada(meu) ? p.jogadas[p.jogadas.length - 1].antes : restam(p.jogadas), meu); M.gritos.length = 0;
+        placa(g, 14, 12, l - 28 - (rest != null ? 62 : 0), 50, meu, ctx.eu.nome, p, agora); mapaPinos(g, l / 2, a * .225, Math.min(26, a * .036), M.ocupada(meu) ? p.jogadas[p.jogadas.length - 1].antes : restam(p.jogadas), meu); M.gritos.length = 0;
       } else { M.festejar(l, a, meu); p.mao = p.mao || null; M.vistas[meu].desenhar(g, { x: 0, y: 0, l, a }, 'lancador', p, agora, dt, M.somBatida); placa(g, 10, 10, l - 20 - (rest != null ? 60 : 0), 46, meu, ctx.eu.nome, p, agora); if (!ctx.solo && d && d.u[1 - meu]) placa(g, 10, 64, Math.min(200, l * .5), 34, 1 - meu, M.nome(d.u[1 - meu]), M.pistas[1 - meu], agora) }
       if (rest != null) { bolinha(g, l - 38, 35, 25, rest < 6 ? COR.ouro : COR.tinta); texto(g, rest, l - 38, 36, 26, rest < 6 ? COR.tinta : COR.neve) }
       if (ctx.solo && E && E.fase !== 'fim') { caixa(g, 10, 64, 136, 28, 14, '#33110fcc'); texto(g, `Rodada ${E.i + 1} de ${E.fila.length}`, 78, 78.5, 16) }
