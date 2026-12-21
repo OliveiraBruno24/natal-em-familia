@@ -122,7 +122,7 @@ const Natal = (() => {
   function encerrar() {
     if (S.fase !== 'jogo') return; clearTimeout(comecar.t); S.fase = 'fim'; S.fimEm = 0;
     ordem(S.pts).slice(0, 3).forEach((j, i) => { if (S.pts[j.uid] > 0) S.estrelas[j.uid] = (S.estrelas[j.uid] || 0) + 3 - i });
-    const [a, b] = mediaTimes(); if (a !== b) S.vitorias[a > b ? 0 : 1]++; publicar();
+    const [a, b] = mediaTimes(); if (a !== b && !jogoAtual().cooperativo) S.vitorias[a > b ? 0 : 1]++; publicar();
   }
   const contarVotos = () => { const c = {}; S.jogadores.forEach(j => { const v = j.on && S.votos[j.uid]; if (v) c[v] = (c[v] || 0) + 1 }); return c };
   function maisVotados() { const c = contarVotos(), m = Math.max(0, ...Object.values(c)); return m ? Object.keys(c).filter(k => c[k] === m) : [] }
@@ -189,7 +189,7 @@ const Natal = (() => {
     const g = S.jogo && jogoAtual(), m = mediaTimes(), fim = S.fase === 'fim';
     if (fim && vTV.r !== S.rodada) { vTV.r = S.rodada; som('vitoria') }
     const votos = contarVotos(), urna = !g && Object.keys(votos).length ? `<h2>Votação</h2><ol class="rank">${jogos.filter(j => votos[j.id]).sort((a, b) => votos[b.id] - votos[a.id]).slice(0, 6).map(j => `<li>${esc(j.nome)}<b>${votos[j.id]}</b></li>`).join('')}</ol>` : '';
-    tela(`<div class="tv"><div><h1>${g ? esc(g.nome) : 'Natal em família'}</h1>${fim ? `<h2>${m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!'}</h2>` : g ? `<ol>${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol><p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>` : '<p>Aponte a câmera do celular para entrar</p>'}${fim ? '' : qrDe(location.origin + location.pathname + '#' + codigo)}<div class="num cod">${esc(codigo)}</div></div><div>${fim ? rank(S.pts) : urna ? urna : Object.values(S.estrelas).some(Boolean) ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : `<h2>${S.jogadores.length} na sala</h2>${gente()}`}</div></div>`);
+    tela(`<div class="tv"><div><h1>${g ? esc(g.nome) : 'Natal em família'}</h1>${fim ? `<h2>${g.cooperativo ? 'Vocês conseguiram!' : m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!'}</h2>` : g ? `<ol>${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol><p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>` : '<p>Aponte a câmera do celular para entrar</p>'}${fim ? '' : qrDe(location.origin + location.pathname + '#' + codigo)}<div class="num cod">${esc(codigo)}</div></div><div>${fim ? rank(S.pts) : urna ? urna : Object.values(S.estrelas).some(Boolean) ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : `<h2>${S.jogadores.length} na sala</h2>${gente()}`}</div></div>`);
   }
   function placarTV(ctx) { // telão padrão dos jogos sem tela própria
     const d = document.createElement('div'); d.className = 'tv'; ctx.palco.append(d);
@@ -198,9 +198,9 @@ const Natal = (() => {
   function vFim() {
     $('#aviso').classList.remove('on');
     if (tv) return vTV();
-    const m = mediaTimes(), v = m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!';
+    const m = mediaTimes(), junto = jogoAtual().cooperativo, v = junto ? 'Vocês conseguiram!' : m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!';
     if (vFim.r !== S.rodada) { vFim.r = S.rodada; vFim.livre = Date.now() + 900; som('vitoria'); vibrar([80, 60, 160]) }
-    manter(() => tela(`<div class="pag"><h1>${solo ? 'Fim do treino' : v}</h1>${solo ? '' : `<div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div>`}${rank(S.pts)}
+    manter(() => tela(`<div class="pag"><h1>${solo ? 'Fim do treino' : v}</h1>${solo || junto ? '' : `<div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div>`}${rank(S.pts)}
       ${dono ? '<button class="ouro" id="prox">Próximo jogo</button><button id="dnv">Jogar de novo</button>' : '<p>Aguarde o próximo jogo.</p>'}</div>`));
     if (dono) { $('#prox').onclick = voltarSala; $('#dnv').onclick = () => escolher(S.jogo);
       const bs = [$('#prox'), $('#dnv')], espera = vFim.livre - Date.now(); // ignora o último toque do jogo
