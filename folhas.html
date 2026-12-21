@@ -5,5 +5,5 @@ b{white-space:nowrap;font-size:42mm;line-height:1;font-weight:700}svg{width:190m
 <script src="lib/cv.js"></script><script src="lib/aruco.js"></script><script src="lib/aruco_4x4.js"></script><script src="js/marcadores.js"></script>
 <script>
 const parede = location.hash === '#parede';
-for (let n = parede ? 21 : 1; n <= (parede ? 26 : 20); n++) document.body.insertAdjacentHTML('beforeend', `<section class="t${(n + 1) % 2}"><b>${parede ? 'Parede ' + 'ABCDEF'[n - 21] : n}</b>${Marcadores.svg(n)}<p>${parede ? 'Cole reta na parede, com este texto embaixo.' : `Time ${n % 2 ? 'Noel' : 'Duendes'}. Cole no peito, sem dobrar nem cobrir o quadrado.`}</p></section>`)
+for (let n = parede ? 21 : 1; n <= (parede ? 26 : 20); n++) document.body.insertAdjacentHTML('beforeend', `<section class="t${(n + 1) % 2}"><b>${parede ? 'Folha ' + 'ABCDEF'[n - 21] : n}</b>${Marcadores.svg(n)}<p>${parede ? 'Grafite: cole reta na parede. Guerra de neve: deixe no chão, é o montinho de neve.' : `Time ${n % 2 ? 'Noel' : 'Duendes'}. Cole no peito, sem dobrar nem cobrir o quadrado.`}</p></section>`)
 </script></body></html>

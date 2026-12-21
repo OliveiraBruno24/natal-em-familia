@@ -8,6 +8,9 @@ const Natal = (() => {
   let uid = uidDaAba || guarda.get('uid'); if (!uid) { uid = Math.random().toString(36).slice(2, 12); guarda.set('uid', uid) }
   let nome = guarda.get('nome') || '', peer, canal, dono = false, solo = false, tv = false, codigo = '', tentando = 0;
   const canais = new Map(); // só no dono: uid -> conexão
+  const visto = new Map();  // só no dono: uid -> hora do último sinal
+  let sinalDono = 0;        // nos outros: hora do último sinal do dono
+  const SUMIU = 9000;
   let S = null;             // estado da sala, sempre mandado pelo dono
   let ativo = null;         // rodada em andamento neste celular
   let pronto = false, stream = null, trava = null;
@@ -51,7 +54,21 @@ const Natal = (() => {
     S.temTV = m.S.temTV = [...canais].some(([k, c]) => c.open && k.startsWith('tv-')); canais.forEach(c => c.open && c.send(m)); aplicar();
   }
   let fila; const publicarLogo = () => { fila = fila || setTimeout(() => { fila = 0; publicar() }, 250) };
+  function todosAcabaram() { const g = S.jogadores.filter(j => j.on); return g.length > 0 && g.every(j => S.feitos.includes(j.uid)) }
+  function presenca(id, on) { // dono: marca quem saiu ou voltou
+    const j = S && S.jogadores.find(x => x.uid === id); if (!j || j.on === on) return; j.on = on;
+    if (!on && S.fase === 'jogo' && todosAcabaram()) setTimeout(encerrar, 600); publicar();
+  }
+  setInterval(() => { // sinal de vida: o canal não avisa quando alguém fecha a página
+    const agora = Date.now();
+    if (dono && !solo && S) canais.forEach((c, id) => { if (c.open) c.send({ t: 'vivo' }); if (agora - (visto.get(id) || 0) > SUMIU) { if (id.startsWith('tv-')) { canais.delete(id); c.close(); publicar() } else presenca(id, false) } });
+    else if (canal && canal.open) { canal.send({ t: 'vivo' }); if (sinalDono && agora - sinalDono > SUMIU + 3000 && !document.hidden) { sinalDono = agora; canal.close() } }
+  }, 2000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { const a = Date.now(); if (sinalDono) sinalDono = a; visto.forEach((_, k) => visto.set(k, a)) } });
+  addEventListener('pagehide', () => { try { if (canal && canal.open) canal.send({ t: 'tchau' }) } catch {} });
   function doJogador(id, m) { // chega no dono
+    if (m.t === 'tchau') { if (id.startsWith('tv-')) { const c = canais.get(id); canais.delete(id); if (c) c.close(); publicar() } else presenca(id, false); return }
+    if (m.t === 'vivo') return presenca(id, true);
     if (m.t === 'tv') { publicar(); return }
     if (m.t === 'oi') {
       let j = S.jogadores.find(x => x.uid === id);
@@ -59,7 +76,7 @@ const Natal = (() => {
       j.nome = String(m.nome || 'Convidado').slice(0, 14); j.on = true; publicar();
     } else if (m.t === 'pts' && m.r === S.rodada && S.fase === 'jogo') { S.pts[id] = +m.v || 0; publicarLogo() }
     else if (m.t === 'pronto' && !S.prontos.includes(id)) { S.prontos.push(id); publicarLogo() }
-    else if (m.t === 'feito' && m.r === S.rodada && S.fase === 'jogo') { if (!S.feitos.includes(id)) S.feitos.push(id); if (S.jogadores.filter(j => j.on).every(j => S.feitos.includes(j.uid))) setTimeout(encerrar, 600); else publicarLogo() }
+    else if (m.t === 'feito' && m.r === S.rodada && S.fase === 'jogo') { if (!S.feitos.includes(id)) S.feitos.push(id); if (todosAcabaram()) setTimeout(encerrar, 600); else publicarLogo() }
     else if (m.t === 'G') {
       const p = { t: 'G', k: m.k, d: m.d, de: id, r: m.r };
       if (m.para) { if (m.para === uid) receber(p); else { const c = canais.get(m.para); c && c.open && c.send(p) } }
@@ -76,8 +93,8 @@ const Natal = (() => {
     peer.on('open', () => { if (S) return; dono = true; S = novo(); acordado(); doJogador(uid, { t: 'oi', nome }) });
     peer.on('connection', c => {
       let id;
-      c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'oi' || m.t === 'tv') { id = String(m.uid); if (id === uid) return; const v = canais.get(id); if (v && v !== c) v.close(); canais.set(id, c) } if (id && id !== uid) doJogador(id, m) });
-      c.on('close', () => { if (id && canais.get(id) === c) { canais.delete(id); const j = S.jogadores.find(x => x.uid === id); if (j) j.on = false; publicar() } });
+      c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'oi' || m.t === 'tv') { id = String(m.uid); if (id === uid) return; const v = canais.get(id); if (v && v !== c) v.close(); canais.set(id, c) } if (id && id !== uid && canais.get(id) === c) { visto.set(id, Date.now()); doJogador(id, m) } });
+      c.on('close', () => { if (id && canais.get(id) === c) { canais.delete(id); if (id.startsWith('tv-')) publicar(); else presenca(id, false) } });
     });
     peer.on('disconnected', () => setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500));
     peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); criarSala() } else if (!S) { aviso('Sem conexão com a internet. Tente de novo.'); inicio() } });
@@ -91,7 +108,7 @@ const Natal = (() => {
     const limite = setTimeout(() => ok || cair('Não consegui entrar. Confira o código e o Wi-Fi.'), 12000);
     peer.on('open', () => { canal = meu.connect(PRE + codigo, { reliable: true });
       canal.on('open', () => { ok = true; tentando = 0; clearTimeout(limite); acordado(); canal.send(tv ? { t: 'tv', uid } : { t: 'oi', uid, nome }) });
-      canal.on('data', m => { if (m.t === 'S') { S = m.S; S.fimEm = S.falta ? Date.now() + S.falta : 0; aplicar() } else if (m.t === 'G') receber(m) });
+      canal.on('data', m => { sinalDono = Date.now(); if (m.t === 'S') { S = m.S; S.fimEm = S.falta ? Date.now() + S.falta : 0; aplicar() } else if (m.t === 'G') receber(m) });
       canal.on('close', () => cair('A sala fechou.')) });
     peer.on('error', e => cair(e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código.' : 'Falha de conexão. Tente de novo.'));
   }
@@ -226,6 +243,11 @@ const Natal = (() => {
 
   return { registrar: j => jogos.push(j), esc,
     iniciar() { const t = Q.get('treino'); if (t && jogos.some(j => j.id === t)) treinar(t); else inicio();
-      addEventListener('hashchange', () => { if (!S) inicio() }); document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault()) },
+      addEventListener('hashchange', () => { if (!S) inicio() }); document.addEventListener('contextmenu', e => e.preventDefault());
+      // iPhone: sem isto, arrastar o dedo no jogo puxa ou minimiza a página
+      const rolavel = e => { for (let n = e.target; n && n.id !== 'palco'; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflow) && (n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth)) return true; return false };
+      const noPalco = e => ativo && e.target.closest && e.target.closest('#palco');
+      document.addEventListener('touchmove', e => { if (e.cancelable && noPalco(e) && !rolavel(e)) e.preventDefault() }, { passive: false });
+      document.addEventListener('touchstart', e => { if (e.cancelable && noPalco(e) && e.target.tagName === 'CANVAS') e.preventDefault() }, { passive: false }); document.addEventListener('gesturestart', e => e.preventDefault()) },
     _estado: () => S };
 })();

@@ -71,11 +71,12 @@ const livre = (E, i = 0) => [...E.tiros[1 - E.vez]].flatMap((t, c) => t === '.' 
     assert.deepEqual(await ps.bia.evaluate(() => E.tiros), await a.evaluate(() => E.tiros)); await ps.bia.screenshot({ path: OUT + '/sala-volta.png' });
 
     // 3. o time dos Duendes inteiro sai: o computador joga por ele; o Noel segue votando
-    await ps.bia.close(); await ps.duda.close(); await a.waitForFunction(() => Natal._estado().jogadores.filter(j => j.on).length === 2, null, { timeout: 60000 });
+    await ps.bia.close(); await ps.duda.close(); const saiu = Date.now(); await a.waitForFunction(() => E.presentes.length === 2, null, { timeout: 14000 });
     let cpu = false, feito = 0; const votar = async () => { const e = await a.evaluate(() => E); if (e.votos.cpu !== undefined && e.vez === 1) cpu = true; if (e.fase === 'voto' && e.vez === 0 && e.turno !== feito) { feito = e.turno; await tocar(ps.ana, livre(e, 5)); await tocar(ps.caio, livre(e, 5)); } return e.fase === 'fim'; };
+    console.log('ausentes notados em', Date.now() - saiu, 'ms; a base ainda marca on:', await a.evaluate(() => Natal._estado().jogadores.filter(j => j.on).length));
     while (!await votar()) await a.waitForTimeout(150);
     assert(cpu, 'computador jogou pelo time vazio');
-    await ps.caio.waitForSelector('.rank', { timeout: 8000 }); await ps.caio.screenshot({ path: OUT + '/sala-fim.png' });
+    await ps.caio.waitForSelector('.rank', { timeout: 12000 }); await ps.caio.screenshot({ path: OUT + '/sala-fim.png' });
     const pts = await a.evaluate(() => Natal._estado().pts), fim = await a.evaluate(() => E), maxEnvios = await a.evaluate(() => H.length);
     const base = u => pts[u] - (fim.bonus[u] || 0); assert.equal(base('ana'), base('caio'), 'pontos do time iguais'); 
     for (const n of ['ana', 'caio']) assert.deepEqual(await ps[n].evaluate(() => E.tiros), fim.tiros);

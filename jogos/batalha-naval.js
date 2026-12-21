@@ -4,6 +4,7 @@
 {
   const N = 8, CASAS = N * N;
   const TEMPO_VOTO = 9000, TEMPO_TIRO = 2100, TEMPO_AFUNDOU = 2900, VOO = 650;
+  const SUMIU = 8000;                 // sem sinal por este tempo (tela apagada, saiu do Wi-Fi): não conta como presente
   const RESERVA_FINAL = 4;            // segundos guardados para a festa do fim
   const PONTOS = { casa: 20, peca: 40, voto: 10, vitoria: 200 }; // vitória supera qualquer soma de bônus de voto
   const FECHADA = '.', NEVE = 'o', ACERTO = 'x';
@@ -128,7 +129,10 @@
   /* ---------- a partida, só no celular do dono ---------- */
   function criarMestre(ctx, pecas, publicar, primeiro) {
     const M = { fase: 'voto', turno: 0, vez: primeiro, prazo: 0, inicio: 0, votos: {}, tiros: [FECHADA.repeat(CASAS), FECHADA.repeat(CASAS)], ultimo: null, bonus: {}, vencedor: null };
-    const doTime = t => ctx.jogadores().filter(j => j.time === t && j.on);
+    const sinais = {}, abriu = Date.now();
+    const sinal = id => { sinais[id] = Date.now(); };
+    const presente = j => j.on && (j.uid === ctx.eu.uid || Date.now() - (sinais[j.uid] || abriu) < SUMIU);
+    const doTime = t => ctx.jogadores().filter(j => j.time === t && presente(j));
 
     function novoTurno(vez) {
       const sobra = (ctx.restante() - RESERVA_FINAL) * 1000;
@@ -178,8 +182,8 @@
       if (acertos(M.tiros[M.ultimo.alvo]) === TOTAL) return finalizar();
       novoTurno(M.ultimo.acertou ? M.vez : 1 - M.vez);
     }
-    const pacote = () => ({ fase: M.fase, turno: M.turno, vez: M.vez, falta: Math.max(0, M.prazo - Date.now()), votos: { ...M.votos }, tiros: [...M.tiros], ultimo: M.ultimo, bonus: { ...M.bonus }, vencedor: M.vencedor });
-    return { comecar: () => novoTurno(primeiro), votar, andar, pacote, comecou: () => M.turno > 0 };
+    const pacote = () => ({ presentes: ctx.jogadores().filter(presente).map(j => j.uid), fase: M.fase, turno: M.turno, vez: M.vez, falta: Math.max(0, M.prazo - Date.now()), votos: { ...M.votos }, tiros: [...M.tiros], ultimo: M.ultimo, bonus: { ...M.bonus }, vencedor: M.vencedor });
+    return { comecar: () => novoTurno(primeiro), sinal, votar, andar, pacote, comecou: () => M.turno > 0 };
   }
 
   /* ---------- desenho das partes fixas ---------- */
@@ -274,7 +278,9 @@
 
       /* ----- tela ----- */
       const estilo = document.createElement('style'); estilo.textContent = CSS; ctx.palco.append(estilo);
-      const T = ctx.tela(), camada = document.createElement('canvas');
+      // a parte parada fica num canvas próprio, atrás: só é repintada quando algo muda
+      const camada = document.createElement('canvas'); camada.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'; ctx.palco.append(camada);
+      const T = ctx.tela();
       const faixa = document.createElement('div'); faixa.className = 'bn-faixa'; faixa.setAttribute('role', 'status');
       faixa.innerHTML = '<svg viewBox="0 0 60 56" aria-hidden="true"></svg><div><b></b><small></small></div><i class="bn-tempo"></i>'; ctx.palco.append(faixa);
       const [fGorro, fTitulo, fSub, fTempo] = ['svg', 'b', 'small', '.bn-tempo'].map(s => faixa.querySelector(s));
@@ -323,7 +329,7 @@
           return falar(u.tipo >= 0 ? `Acharam ${PECAS[u.tipo].o}!` : `Acertaram ${PECAS[p.tipo].o}!`, 'Eles jogam de novo', classe, E.vez);
         }
         if (!minha) return falar('Vez ' + outros.de, 'Eles miram no seu quintal', classe, E.vez);
-        const gente = ctx.jogadores().filter(j => j.time === meu && j.on), votos = votosAgora(), n = gente.filter(j => votos[j.uid] !== undefined).length;
+        const gente = ctx.jogadores().filter(j => j.time === meu && E.presentes.includes(j.uid)), votos = votosAgora(), n = gente.filter(j => votos[j.uid] !== undefined).length;
         if (votos[eu.uid] === undefined) return falar('Sua vez! Toque numa casa', gente.length > 1 ? `${n} de ${gente.length} já votaram` : 'Ache os brinquedos na neve', classe, E.vez);
         falar('Voto dado!', gente.length > 1 ? `${n} de ${gente.length} votaram. Pode mudar` : 'Lá vai…', classe, E.vez);
       }
@@ -384,12 +390,14 @@
           if (envioMarcado) return; envioMarcado = true; ctx.depois(250, () => { envioMarcado = false; ctx.enviar('estado', mestre.pacote()); });
         };
         mestre = criarMestre(ctx, pecas, publicar, primeiro);
-        ctx.ouvir('voto', (d, j) => j && mestre.votar(ctx.jogadores().find(x => x.uid === j.uid), d));
-        ctx.ouvir('pede', () => mestre.comecou() && publicar());
+        ctx.ouvir('voto', (d, j) => { if (!j) return; mestre.sinal(j.uid); mestre.votar(ctx.jogadores().find(x => x.uid === j.uid), d); });
+        ctx.ouvir('vivo', (d, j) => j && mestre.sinal(j.uid));
+        ctx.ouvir('pede', (d, j) => { if (j) mestre.sinal(j.uid); mestre.comecou() && publicar(); });
         ctx.cada(100, () => mestre.andar());
         ctx.cada(2000, () => mestre.comecou() && publicar()); // batimento: conserta qualquer atraso
       } else {
         ctx.ouvir('estado', (d, j) => { if (j) donoUid = j.uid; receber(d); });
+        ctx.cada(2500, () => donoUid && ctx.enviar('vivo', 1, donoUid));
         ctx.cada(1500, () => { if (ctx.rolando() && Date.now() - recebidoEm > 5000) ctx.enviar('pede', 1, donoUid || undefined); });
       }
       const mandarVoto = () => mestre ? mestre.votar(ctx.eu, meuVoto) : ctx.enviar('voto', meuVoto, donoUid || undefined);
@@ -422,8 +430,8 @@
       }
       ctx.quadro((dt, t) => {
         const g = T.g, { l, a } = T; if (!l || !a) return; if (suja) pintarCamada();
-        g.save(); if (tremor > 0) { tremor -= dt * 2.5; g.translate(Math.sin(t * 60) * 5 * Math.max(0, tremor), 0); }
-        g.drawImage(camada, 0, 0, l, a);
+        g.clearRect(0, 0, l, a);
+        if (tremor > 0) { tremor -= dt * 2.5; T.c.style.transform = camada.style.transform = tremor > 0 ? `translateX(${Math.sin(t * 60) * 5 * tremor}px)` : ''; }
         g.fillStyle = COR.neve; g.globalAlpha = .55; g.beginPath();
         for (const f of flocos) { f.y += f.v * dt / a; if (f.y > 1) { f.y = 0; f.x = Math.random(); } const x = f.x * l, y = f.y * a; g.moveTo(x + f.r, y); g.arc(x, y, f.r, 0, 7); } g.fill(); g.globalAlpha = 1;
 
@@ -454,7 +462,6 @@
           if (letreiro.fica) { g.fillStyle = 'rgba(51,17,15,.45)'; g.fillRect(-10, 0, l + 20, a); }
           if (!letreiro.fica && v > .85) letreiro = null; else texto(g, letreiro.t, l / 2, grande.y + grande.casa * 4, 62 * k, COR.ouro, 'center', COR.tinta);
         }
-        g.restore();
       });
       atualizarFaixa();
     },
