@@ -1,0 +1,228 @@
+/* Base comum: sala (PeerJS), times, placar, contagem e som. Contrato dos jogos: ver CONTRATO.md */
+const Natal = (() => {
+  const jogos = [], Q = new URLSearchParams(location.search);
+  const local = /^(localhost|127\.)/.test(location.hostname);
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const guarda = { get(k) { try { return localStorage.getItem('natal-' + k) } catch { return null } }, set(k, v) { try { localStorage.setItem('natal-' + k, v) } catch {} } };
+  const uidDaAba = local && Q.get('uid');
+  let uid = uidDaAba || guarda.get('uid'); if (!uid) { uid = Math.random().toString(36).slice(2, 12); guarda.set('uid', uid) }
+  let nome = guarda.get('nome') || '', peer, canal, dono = false, solo = false, tv = false, codigo = '', tentando = 0;
+  const canais = new Map(); // só no dono: uid -> conexão
+  let S = null;             // estado da sala, sempre mandado pelo dono
+  let ativo = null;         // rodada em andamento neste celular
+  let pronto = false, stream = null, trava = null;
+  const $ = s => document.querySelector(s), tela = h => { $('#tela').innerHTML = h };
+  const PRE = 'natal-familia-26-';
+  const opcoes = () => local && Q.get('broker') ? { host: '127.0.0.1', secure: false, port: +Q.get('broker'), path: '/' } : {};
+
+  function aviso(t, ms = 2600) { const a = $('#aviso'); a.textContent = t; a.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('on'), ms) }
+
+  /* ---------- som e vibração ---------- */
+  let ac;
+  function ligarSom() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume() } catch {} }
+  function nota(f, t = 0, d = .15, tipo = 'triangle', v = .2, f2) {
+    if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(), i = ac.currentTime + t;
+    o.type = tipo; o.frequency.setValueAtTime(f, i); if (f2) o.frequency.exponentialRampToValueAtTime(f2, i + d);
+    g.gain.setValueAtTime(v, i); g.gain.exponentialRampToValueAtTime(.001, i + d); o.connect(g).connect(ac.destination); o.start(i); o.stop(i + d);
+  }
+  function ruido(d = .2, freq = 900, v = .4) {
+    if (!ac) return; const b = ac.createBuffer(1, ac.sampleRate * d, ac.sampleRate), x = b.getChannelData(0);
+    for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / x.length);
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = v; s.connect(f).connect(g).connect(ac.destination); s.start();
+  }
+  const sons = {
+    ponto: () => { nota(880); nota(1320, .08) }, erro: () => nota(180, 0, .25, 'sawtooth', .12, 90), toque: () => nota(600, 0, .06, 'sine'),
+    bipe: () => nota(520, 0, .12, 'square', .1), vai: () => nota(1040, 0, .4, 'square', .12), arremesso: () => nota(700, 0, .22, 'sine', .15, 200),
+    neve: () => ruido(.25, 1200), madeira: () => ruido(.07, 2500), agua: () => ruido(.4, 600), motor: () => nota(90, 0, .2, 'sawtooth', .08),
+    sino: () => [0, .12, .24].forEach(t => nota(1568, t, .3, 'sine', .12)), vitoria: () => [523, 659, 784, 1047].forEach((f, i) => nota(f, i * .13, .3))
+  };
+  const som = n => sons[n] && sons[n]();
+  const vibrar = p => { try { navigator.vibrate && navigator.vibrate(p) } catch {} };
+  async function acordado() { try { trava = await navigator.wakeLock.request('screen') } catch {} }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S) acordado() });
+
+  /* ---------- estado e rede ---------- */
+  const novo = () => ({ fase: 'sala', jogo: null, semente: 1, rodada: 0, jogadores: [], pts: {}, estrelas: {}, vitorias: [0, 0], fimEm: 0, prontos: [], feitos: [] });
+  const eu = () => S && S.jogadores.find(j => j.uid === uid);
+  const timeDe = n => (n + 1) % 2; // ímpar = 0 (Noel, vermelho); par = 1 (Duendes, verde)
+  const jogoAtual = () => jogos.find(j => j.id === S.jogo);
+  function publicar() { // dono manda o estado para todos
+    const m = { t: 'S', S: { ...S, falta: S.fimEm ? S.fimEm - Date.now() : 0 } };
+    S.temTV = m.S.temTV = [...canais].some(([k, c]) => c.open && k.startsWith('tv-')); canais.forEach(c => c.open && c.send(m)); aplicar();
+  }
+  let fila; const publicarLogo = () => { fila = fila || setTimeout(() => { fila = 0; publicar() }, 250) };
+  function doJogador(id, m) { // chega no dono
+    if (m.t === 'tv') { publicar(); return }
+    if (m.t === 'oi') {
+      let j = S.jogadores.find(x => x.uid === id);
+      if (!j) { let n = 1; while (S.jogadores.some(x => x.n === n)) n++; if (n > 20) return; j = { uid: id, n }; S.jogadores.push(j) }
+      j.nome = String(m.nome || 'Convidado').slice(0, 14); j.on = true; publicar();
+    } else if (m.t === 'pts' && m.r === S.rodada && S.fase === 'jogo') { S.pts[id] = +m.v || 0; publicarLogo() }
+    else if (m.t === 'pronto' && !S.prontos.includes(id)) { S.prontos.push(id); publicarLogo() }
+    else if (m.t === 'feito' && m.r === S.rodada && S.fase === 'jogo') { if (!S.feitos.includes(id)) S.feitos.push(id); if (S.jogadores.filter(j => j.on).every(j => S.feitos.includes(j.uid))) setTimeout(encerrar, 600); else publicarLogo() }
+    else if (m.t === 'G') {
+      const p = { t: 'G', k: m.k, d: m.d, de: id, r: m.r };
+      if (m.para) { if (m.para === uid) receber(p); else { const c = canais.get(m.para); c && c.open && c.send(p) } }
+      else { canais.forEach((c, k) => k !== id && c.open && c.send(p)); if (id !== uid) receber(p) }
+    }
+  }
+  function mandar(m) { if (dono || solo) doJogador(uid, m); else if (canal && canal.open) canal.send(m) }
+  function receber(p) { if (ativo && p.r === ativo.rodada) { const f = ativo.ouvintes[p.k]; if (f) f(p.d, S.jogadores.find(j => j.uid === p.de)) } }
+
+  function criarSala() {
+    codigo = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVXZ'[Math.random() * 21 | 0]).join('');
+    tela('<div class="pag"><h2>Abrindo a sala…</h2></div>');
+    peer = new Peer(PRE + codigo, opcoes());
+    peer.on('open', () => { if (S) return; dono = true; S = novo(); acordado(); doJogador(uid, { t: 'oi', nome }) });
+    peer.on('connection', c => {
+      let id;
+      c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'oi' || m.t === 'tv') { id = String(m.uid); if (id === uid) return; const v = canais.get(id); if (v && v !== c) v.close(); canais.set(id, c) } if (id && id !== uid) doJogador(id, m) });
+      c.on('close', () => { if (id && canais.get(id) === c) { canais.delete(id); const j = S.jogadores.find(x => x.uid === id); if (j) j.on = false; publicar() } });
+    });
+    peer.on('disconnected', () => setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500));
+    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); criarSala() } else if (!S) { aviso('Sem conexão com a internet. Tente de novo.'); inicio() } });
+  }
+  function entrar(c) {
+    codigo = c.toUpperCase().trim(); if (!S) tela('<div class="pag"><h2>Entrando na sala ' + esc(codigo) + '…</h2></div>');
+    if (peer) peer.destroy(); peer = new Peer(opcoes()); const meu = peer;
+    let ok = false; const cair = t => { if (peer !== meu) return; clearTimeout(limite);
+      if (S || tentando) { if (++tentando < 40) { aviso('Reconectando…'); peer = null; meu.destroy(); setTimeout(() => entrar(codigo), 2000); return } }
+      S = null; tentando = 0; pararJogo(); meu.destroy(); peer = null; if (tv) { tv = false; uid = uid.slice(3) } aviso(t, 4000); inicio() };
+    const limite = setTimeout(() => ok || cair('Não consegui entrar. Confira o código e o Wi-Fi.'), 12000);
+    peer.on('open', () => { canal = meu.connect(PRE + codigo, { reliable: true });
+      canal.on('open', () => { ok = true; tentando = 0; clearTimeout(limite); acordado(); canal.send(tv ? { t: 'tv', uid } : { t: 'oi', uid, nome }) });
+      canal.on('data', m => { if (m.t === 'S') { S = m.S; S.fimEm = S.falta ? Date.now() + S.falta : 0; aplicar() } else if (m.t === 'G') receber(m) });
+      canal.on('close', () => cair('A sala fechou.')) });
+    peer.on('error', e => cair(e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código.' : 'Falha de conexão. Tente de novo.'));
+  }
+
+  /* ---------- comandos do dono ---------- */
+  function escolher(id) { Object.assign(S, { fase: 'preparo', jogo: id, prontos: [], feitos: [], pts: {}, semente: Math.random() * 1e9 | 0, rodada: S.rodada + 1, fimEm: 0 }); publicar() }
+  function comecar() { S.fase = 'jogo'; S.fimEm = Date.now() + 3500 + jogoAtual().duracao * 1000; S.feitos = []; publicar(); clearTimeout(comecar.t); const r = S.rodada; comecar.t = setTimeout(() => S && S.rodada === r && encerrar(), S.fimEm - Date.now() + 700) }
+  function mediaTimes() { return [0, 1].map(t => { const g = S.jogadores.filter(j => timeDe(j.n) === t && (j.on || S.pts[j.uid])); return g.length ? g.reduce((a, j) => a + (S.pts[j.uid] || 0), 0) / g.length : 0 }) }
+  const ordem = o => [...S.jogadores].sort((a, b) => (o[b.uid] || 0) - (o[a.uid] || 0));
+  function encerrar() {
+    if (S.fase !== 'jogo') return; clearTimeout(comecar.t); S.fase = 'fim'; S.fimEm = 0;
+    ordem(S.pts).slice(0, 3).forEach((j, i) => { if (S.pts[j.uid] > 0) S.estrelas[j.uid] = (S.estrelas[j.uid] || 0) + 3 - i });
+    const [a, b] = mediaTimes(); if (a !== b) S.vitorias[a > b ? 0 : 1]++; publicar();
+  }
+  function voltarSala() { S.fase = 'sala'; S.jogo = null; publicar() }
+
+  /* ---------- telas ---------- */
+  function aplicar() {
+    if (!S) return;
+    if (S.fase === 'jogo') { if (!ativo || ativo.rodada !== S.rodada) rodar(); else topo(); return }
+    if (ativo) pararJogo();
+    ({ sala: vSala, preparo: vPreparo, fim: vFim })[S.fase]();
+  }
+  const gente = () => '<div class="gente">' + S.jogadores.map(j => `<span class="t${timeDe(j.n)} ${j.on ? '' : 'off'}">${j.n} · ${esc(j.nome)}</span>`).join('') + '</div>';
+  function manter(f) { const p = $('.pag'), y = p ? p.scrollTop : 0; f(); const n = $('.pag'); if (n) n.scrollTop = y }
+  function inicio() {
+    const h = location.hash.slice(1).toUpperCase(), cod = /^[A-Z]{4}$/.test(h) ? h : '';
+    tela(`<div class="pag"><svg viewBox="0 0 400 210" aria-hidden="true" style="width:calc(100% + 40px);margin:-20px -20px 0;flex:none"><rect width="400" height="210" fill="#8f1322"/><circle cx="318" cy="58" r="32" fill="#ffe9b8"/><g fill="#fff8ef">${Array.from({ length: 34 }, (_, i) => `<circle cx="${i * 97 % 400}" cy="${i * 53 % 170}" r="${1.5 + i % 3}"/>`).join('')}</g><path d="M0 150Q90 95 190 148T400 128V210H0Z" fill="#e9c9c3"/><path d="M60 158l26-74 26 74zM300 150l22-62 22 62z" fill="#0d4d37"/><path d="M86 84l26 74H86zM322 88l22 62h-22z" fill="#093827"/><path d="M0 172Q120 132 240 172T400 160V210H0Z" fill="#fff8ef"/><path d="M168 162v-42l38-30 38 30v42z" fill="#6b2b1d"/><path d="M158 124l48-40 48 40-8 8-40-33-40 33z" fill="#fff8ef"/><path d="M184 128h18v16h-18z" fill="#ffc94d"/><path d="M214 128h18v36h-18z" fill="#3e150e"/></svg>
+      <h1>Natal em família</h1><input id="nome" maxlength="14" placeholder="Seu nome" autocomplete="off" value="${esc(nome)}">
+      ${cod ? `<button class="ouro" id="ir">Entrar na sala ${cod}</button>` : `<button class="ouro" id="criar">Criar a sala</button><div style="display:flex;gap:10px"><input id="cod" maxlength="4" placeholder="Código" autocapitalize="characters" autocomplete="off"><button id="ir">Entrar</button></div>`}
+      <div style="display:flex;gap:10px"><button class="leve" id="treino">Treinar sozinho</button><button class="leve" id="tv">Usar como telão</button></div></div>`);
+    $('#tv').onclick = () => { const c = (cod || ($('#cod') && $('#cod').value) || '').trim(); if (!/^[a-z]{4}$/i.test(c)) { aviso('Digite o código da sala e toque aqui de novo.'); $('#cod').focus(); return } ligarSom(); tv = true; uid = 'tv-' + uid; entrar(c) };
+    const nomeOk = () => { nome = $('#nome').value.trim(); if (!nome) { aviso('Escreva seu nome primeiro.'); $('#nome').focus(); return false } guarda.set('nome', nome); ligarSom(); return true };
+    if ($('#criar')) $('#criar').onclick = () => nomeOk() && criarSala();
+    $('#ir').onclick = () => { const c = cod || $('#cod').value; if (!nomeOk()) return; if (!/^[a-z]{4}$/i.test(c.trim())) return aviso('O código tem 4 letras.'); entrar(c) };
+    $('#treino').onclick = () => { nome = $('#nome').value.trim() || 'Você'; ligarSom(); treinar() };
+  }
+  function treinar(id) { solo = dono = true; S = novo(); S.jogadores = [{ uid, n: 1, nome: nome || 'Você', on: true }]; if (id) { escolher(id) } else aplicar() }
+  function vSala() {
+    if (tv) return vTV();
+    const link = location.origin + location.pathname + '#' + codigo; let qr = '';
+    if (dono && !solo) qr = qrDe(link);
+    const e = Object.values(S.estrelas).some(Boolean);
+    manter(() => { tela(`<div class="pag">${solo ? '<h2>Treino</h2>' : `<div style="text-align:center"><p>Código da sala</p><div class="num cod">${esc(codigo)}</div></div>${qr}${dono ? '<p style="text-align:center">Aponte a câmera para entrar</p>' : ''}<h3>${S.jogadores.length} na sala</h3>${gente()}`}
+      ${e ? `<div class="times"><div><span class="num">${S.vitorias[0]}</span>Time Noel</div><div class="t1"><span class="num">${S.vitorias[1]}</span>Time Duendes</div></div>` : ''}
+      ${dono ? `<h2>Escolha o jogo</h2><div class="jogos">${jogos.map(j => `<button data-j="${j.id}">${esc(j.nome)}<small>${esc(j.resumo)}</small></button>`).join('')}</div>` : '<p>Quem criou a sala escolhe o próximo jogo.</p>'}
+      ${e ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : ''}${solo ? '<button class="leve" id="sair">Voltar ao início</button>' : ''}</div>`) });
+    document.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { ligarSom(); escolher(b.dataset.j) });
+    if ($('#sair')) $('#sair').onclick = () => { S = null; solo = dono = false; inicio() };
+  }
+  const rank = o => '<ol class="rank">' + ordem(o).map((j, i) => `<li class="t${timeDe(j.n)} ${j.uid === uid ? 'eu' : ''}"><span class="num">${i + 1}</span>${esc(j.nome)}<b>${o[j.uid] || 0}</b></li>`).join('') + '</ol>';
+  let preparoDe = -1;
+  function vPreparo() {
+    if (tv) return vTV();
+    const g = jogoAtual(); if (preparoDe !== S.rodada) { preparoDe = S.rodada; pronto = false }
+    manter(() => tela(`<div class="pag"><h1>${esc(g.nome)}</h1><ol style="margin:0;padding-left:22px;display:grid;gap:8px;font-size:19px">${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol>
+      ${g.folha && !solo ? `<div class="times"><div class="t${timeDe(eu().n)}">Cole no peito a folha número<span class="num" style="font-size:64px">${eu().n}</span></div></div>` : ''}
+      ${pronto ? '<p>Tudo certo! Esperando o pessoal…</p>' : '<button class="ouro" id="ok">Estou pronto</button>'}
+      ${solo ? '' : `<p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>`}
+      ${dono && !solo ? `<button id="vai" ${pronto ? '' : 'disabled'}>Começar para todos</button>` : ''}${dono ? '<button class="leve" id="volta">Trocar de jogo</button>' : ''}</div>`));
+    if ($('#ok')) $('#ok').onclick = async () => { ligarSom(); $('#ok').disabled = true;
+      if (g.movimento) await pedirMovimento(); if (g.camera) await pedirCamera();
+      pronto = true; mandar({ t: 'pronto' }); if (solo) comecar(); else if (S.fase === 'preparo') vPreparo() };
+    if ($('#vai')) $('#vai').onclick = comecar; if ($('#volta')) $('#volta').onclick = voltarSala;
+  }
+  function qrDe(link) { const q = qrcode(0, 'M'); q.addData(link); q.make(); return `<div class="qr">${q.createSvgTag({ scalable: true, margin: 0 })}</div>` }
+  function vTV() { // telão: espera, preparo e resultado
+    const g = S.jogo && jogoAtual(), m = mediaTimes(), fim = S.fase === 'fim';
+    if (fim && vTV.r !== S.rodada) { vTV.r = S.rodada; som('vitoria') }
+    tela(`<div class="tv"><div><h1>${g ? esc(g.nome) : 'Natal em família'}</h1>${fim ? `<h2>${m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!'}</h2>` : g ? `<ol>${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol><p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>` : '<p>Aponte a câmera do celular para entrar</p>'}${fim ? '' : qrDe(location.origin + location.pathname + '#' + codigo)}<div class="num cod">${esc(codigo)}</div></div><div>${fim ? rank(S.pts) : Object.values(S.estrelas).some(Boolean) ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : `<h2>${S.jogadores.length} na sala</h2>${gente()}`}</div></div>`);
+  }
+  function placarTV(ctx) { // telão padrão dos jogos sem tela própria
+    const d = document.createElement('div'); d.className = 'tv'; ctx.palco.append(d);
+    const p = () => { const m = mediaTimes(); d.innerHTML = `<div><h1>${esc(jogoAtual().nome)}</h1><div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div></div><div>${rank(S.pts)}</div>` }; p(); ctx.cada(500, p);
+  }
+  function vFim() {
+    if (tv) return vTV();
+    const m = mediaTimes(), v = m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!';
+    if (vFim.r !== S.rodada) { vFim.r = S.rodada; som('vitoria'); vibrar([80, 60, 160]) }
+    manter(() => tela(`<div class="pag"><h1>${solo ? 'Fim do treino' : v}</h1>${solo ? '' : `<div class="times"><div><span class="num">${Math.round(m[0])}</span>média Noel</div><div class="t1"><span class="num">${Math.round(m[1])}</span>média Duendes</div></div>`}${rank(S.pts)}
+      ${dono ? '<button class="ouro" id="prox">Próximo jogo</button><button id="dnv">Jogar de novo</button>' : '<p>Aguarde o próximo jogo.</p>'}</div>`));
+    if (dono) { $('#prox').onclick = voltarSala; $('#dnv').onclick = () => escolher(S.jogo) }
+  }
+
+  /* ---------- rodada ---------- */
+  async function pedirMovimento() { try { for (const E of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) if (E && E.requestPermission) await E.requestPermission() } catch {} }
+  async function pedirCamera() {
+    if (stream && stream.active) return stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }) }
+    catch { stream = null; aviso('Sem câmera: libere a permissão nas configurações do navegador.', 5000) } return stream;
+  }
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+  function topo() {
+    if (!ativo || !$('#pts')) return; $('#pts').textContent = ativo.pts;
+    const o = ordem(S.pts), l = o[0]; $('#lider').textContent = solo ? 'Treino' : S.feitos.includes(uid) ? 'Terminou! Esperando os outros' : l && S.pts[l.uid] ? 'Na frente: ' + l.nome : '';
+  }
+  function rodar() {
+    pararJogo(); const g = jogoAtual(), rodada = S.rodada, falta = S.fimEm - Date.now(), espera = Math.max(0, falta - g.duracao * 1000);
+    tela(`<div class="partida"><div class="topo"><span class="num" id="pts">0</span><span class="meio" id="lider"></span><span class="num" id="tempo"></span>${dono ? '<button class="leve" id="acaba">Encerrar</button>' : ''}</div><div id="palco"></div></div>`);
+    if (dono) $('#acaba').onclick = encerrar;
+    const a = ativo = { rodada, ouvintes: {}, limpar: [], pts: S.pts[uid] || 0, rolando: false, fim: null }; const fimEm = S.fimEm;
+    const vivo = () => ativo === a, meu = tv ? { uid, n: 0, nome: 'Telão', on: true } : eu();
+    const ctx = {
+      palco: $('#palco'), eu: { ...meu, time: timeDe(meu.n) }, solo, dono, tv, temTV: () => !!S.temTV, duracao: g.duracao, aleatorio: mulberry(S.semente), stream,
+      jogadores: () => S.jogadores.map(j => ({ ...j, time: timeDe(j.n), pontos: S.pts[j.uid] || 0 })),
+      pontos: () => a.pts,
+      somar(v) { ctx.definirPontos(a.pts + v) },
+      definirPontos(v) { if (tv || !vivo() || S.fase !== 'jogo') return; a.pts = Math.max(0, Math.round(v)); S.pts[uid] = a.pts; topo(); clearTimeout(a.tp); a.tp = setTimeout(() => mandar({ t: 'pts', v: a.pts, r: rodada }), 150) },
+      terminar() { if (tv || !vivo() || a.fim) return; a.fim = true; clearTimeout(a.tp); mandar({ t: 'pts', v: a.pts, r: rodada }); mandar({ t: 'feito', r: rodada }); aviso('Você terminou!') },
+      enviar: (k, d, para) => vivo() && mandar({ t: 'G', k, d, para, r: rodada }),
+      ouvir: (k, f) => { a.ouvintes[k] = f },
+      restante: () => Math.max(0, Math.min(g.duracao, (fimEm - Date.now()) / 1000)), rolando: () => a.rolando && vivo(),
+      quadro(f) { let id, u = performance.now(); const p = t => { if (!vivo()) return; const dt = Math.min(.05, (t - u) / 1000); u = t; f(dt, t / 1000); id = requestAnimationFrame(p) }; id = requestAnimationFrame(p); a.limpar.push(() => cancelAnimationFrame(id)) },
+      cada(ms, f) { const id = setInterval(() => vivo() && f(), ms); a.limpar.push(() => clearInterval(id)); return () => clearInterval(id) },
+      depois(ms, f) { const id = setTimeout(() => vivo() && f(), ms); a.limpar.push(() => clearTimeout(id)); return () => clearTimeout(id) },
+      evento(alvo, tipo, f, o) { alvo.addEventListener(tipo, f, o); a.limpar.push(() => alvo.removeEventListener(tipo, f, o)) },
+      aoLimpar: f => a.limpar.push(f), som, vibrar, aviso, esc,
+      tela() { // canvas em tamanho cheio e nítido: {c, g, l, a}
+        const c = document.createElement('canvas'); c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none'; ctx.palco.append(c);
+        const v = { c, g: c.getContext('2d'), l: 0, a: 0 }; const m = () => { const r = ctx.palco.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); v.l = r.width; v.a = r.height; c.width = r.width * d; c.height = r.height * d; v.g.setTransform(d, 0, 0, d, 0, 0); v.aoMudar && v.aoMudar() };
+        m(); const ro = new ResizeObserver(m); ro.observe(ctx.palco); a.limpar.push(() => ro.disconnect()); return v }
+    };
+    try { tv ? (g.montarTV || placarTV)(ctx) : g.montar(ctx) } catch (e) { console.error(e); aviso('Erro no jogo: ' + e.message, 6000) }
+    const largar = () => { if (!vivo()) return; a.rolando = true; if (tv) g.largarTV && g.largarTV(ctx); else g.largar && g.largar(ctx) };
+    if (espera > 300) { const c = document.createElement('div'); c.className = 'conta num'; ctx.palco.append(c); let n = Math.min(3, Math.ceil(espera / 1000)); const passo = () => { if (n) { c.textContent = n--; som('bipe'); ctx.depois(1000, passo) } else { c.remove(); som('vai'); largar() } }; ctx.depois(Math.max(0, espera - n * 1000), passo) } else largar();
+    const rel = () => { const s = Math.ceil(ctx.restante()); $('#tempo').textContent = (s / 60 | 0) + ':' + String(s % 60).padStart(2, '0') }; rel(); ctx.cada(250, rel); topo();
+  }
+  function pararJogo() { if (!ativo) return; const a = ativo; ativo = null; clearTimeout(a.tp); a.limpar.forEach(f => { try { f() } catch {} }); if (stream && (!S || !S.jogo || S.fase !== 'jogo')) { stream.getTracks().forEach(t => t.stop()); stream = null } }
+
+  return { registrar: j => jogos.push(j), esc,
+    iniciar() { const t = Q.get('treino'); if (t && jogos.some(j => j.id === t)) treinar(t); else inicio();
+      addEventListener('hashchange', () => { if (!S) inicio() }); document.addEventListener('contextmenu', e => e.preventDefault()); document.addEventListener('gesturestart', e => e.preventDefault()) },
+    _estado: () => S };
+})();

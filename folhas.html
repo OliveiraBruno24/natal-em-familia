@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Folhas numeradas</title><style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Lilita One",Nunito,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+section{width:210mm;height:296.5mm;page-break-after:always;display:flex;flex-direction:column;align-items:center;color:#b3192a;padding:8mm}section.t1{color:#12694a}section:last-child{page-break-after:auto}
+b{white-space:nowrap;font-size:42mm;line-height:1;font-weight:700}svg{width:190mm;height:190mm;display:block}p{font:600 5mm Arial;margin:3mm 0 0}</style></head><body>
+<script src="lib/cv.js"></script><script src="lib/aruco.js"></script><script src="lib/aruco_4x4.js"></script><script src="js/marcadores.js"></script>
+<script>
+const parede = location.hash === '#parede';
+for (let n = parede ? 21 : 1; n <= (parede ? 26 : 20); n++) document.body.insertAdjacentHTML('beforeend', `<section class="t${(n + 1) % 2}"><b>${parede ? 'Parede ' + 'ABCDEF'[n - 21] : n}</b>${Marcadores.svg(n)}<p>${parede ? 'Cole reta na parede, com este texto embaixo.' : `Time ${n % 2 ? 'Noel' : 'Duendes'}. Cole no peito, sem dobrar nem cobrir o quadrado.`}</p></section>`)
+</script></body></html>
