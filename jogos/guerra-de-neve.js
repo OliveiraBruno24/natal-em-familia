@@ -1,13 +1,18 @@
 /* Guerra de neve: mata-mata em realidade aumentada.
    A câmera lê a folha numerada no peito de cada pessoa. Quem atira avisa só o alvo;
-   o alvo confere e confirma. Nenhuma imagem sai do celular. */
+   o alvo confere e confirma. Cada acerto congela por 3 s; o terceiro, por 8 s.
+   As bolas vêm dos montinhos: folhas A a F no chão ou, sem elas, montinhos virtuais.
+   Nenhuma imagem sai do celular. */
 {
-  const BOLAS = 3, VIDAS = 3;
+  const BOLAS = 5, ACERTOS = 3;
   const VOO = 350;            // ms da bola até o centro
   const ESPERA = 400;         // ms entre arremessos
   const MEMORIA = 400;        // ms em que uma folha vista ainda vale na mira
-  const RECARGA = 700;        // ms segurando o botão
-  const GELO = 8000, ESCUDO = 3000;
+  const RECARGA = 450;        // ms segurando o botão para juntar cada bola
+  const GELO_CURTO = 3000, GELO = 8000, ESCUDO = 2000;
+  const PERTO = 2500;         // ms em que o montinho ainda vale depois de sair da imagem
+  const TAMANHO_PERTO = .09;  // lado da folha / menor lado do vídeo: perto de 1,5 m
+  const MONTES = [-.55, 1.5, 3.5], DIST_MONTE = 1.5, CHAO = -1.4; // montinhos virtuais: direção, distância e altura
   const PONTOS = { acerto: 20, gelo: 40, boneco: 10, derrubar: 10, defesa: 5 };
   const COR = { time: ['#e8364a', '#1fa06f'], ouro: '#ffc94d', neve: '#fff8ef', tinta: '#33110f', gelo: '#9fdcf5' };
   const TITULO = '"Lilita One",Nunito,system-ui,sans-serif';
@@ -15,7 +20,7 @@
 
   const ICONE = {
     bola: `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="28" fill="#b3d6e8"/><circle cx="29" cy="28.5" r="23.5" fill="#fff"/><circle cx="22" cy="20" r="4" fill="#dcedf5"/><circle cx="37" cy="30" r="3" fill="#dcedf5"/><circle cx="19" cy="36" r="2.6" fill="#dcedf5"/></svg>`,
-    vida: `<svg viewBox="0 0 32 32" aria-hidden="true"><path class="cheio" d="M16 28C5 20 2 15 2 10a7 7 0 0 1 14-2 7 7 0 0 1 14 2c0 5-3 10-14 18Z"/><g class="floco" stroke-width="2.6" stroke-linecap="round" fill="none"><path d="M16 4v24M5.6 10l20.8 12M26.4 10 5.6 22M12.5 5.5 16 9l3.5-3.5M12.5 26.5 16 23l3.5 3.5"/></g></svg>`,
+    floco: `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4v24M5.6 10l20.8 12M26.4 10 5.6 22M12.5 5.5 16 9l3.5-3.5M12.5 26.5 16 23l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>`,
     recarga: `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M26 16a10 10 0 1 1-3-7.2"/><path d="M24 3v7h-7"/></svg>`,
     camera: `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M3 10h6l3-4h8l3 4h6v16H3Z"/><circle cx="16" cy="17" r="5"/></svg>`
   };
@@ -34,16 +39,26 @@
     return `<svg class="gn-geada" viewBox="0 0 100 200" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
+  /* Bola de neve estourada na tela inteira. */
+  function estouro() {
+    let d = '';
+    for (let i = 0; i < 64; i++) {
+      const a = i * 2.4, longe = Math.sqrt(i / 64) * 118, r = i < 26 ? 24 - i * .4 : 5 + i * 7 % 9;
+      d += `<circle cx="${(50 + Math.cos(a) * longe * .62).toFixed(1)}" cy="${(100 + Math.sin(a) * longe).toFixed(1)}" r="${r.toFixed(1)}" fill="${i % 4 ? '#fff' : '#dff0f8'}"/>`;
+    }
+    return `<svg class="gn-estouro" viewBox="0 0 100 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${d}</svg>`;
+  }
+
   const ESTILO = `<style>
     .gn-raiz{position:absolute;inset:0;overflow:hidden;background:#17324d}
     .gn-raiz video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     .gn-raiz video[hidden],.gn-raiz [hidden]{display:none!important}
     .gn-raiz canvas{touch-action:none}
     .gn-hud{position:absolute;inset:0;pointer-events:none;z-index:2}
-    .gn-vidas{position:absolute;left:12px;top:12px;display:flex;gap:5px;padding:7px 10px;border-radius:99px;background:#33110fc7}
-    .gn-vidas svg{width:25px;height:25px;display:block}
-    .gn-vidas .cheio{fill:#ff5266}.gn-vidas .floco{stroke:none}
-    .gn-vidas .fora .cheio{fill:none}.gn-vidas .fora .floco{stroke:#9fdcf5}
+    .gn-frio{position:absolute;left:12px;top:12px;display:flex;gap:4px;padding:6px;border-radius:99px;background:#33110fc7}
+    .gn-frio span{width:32px;height:32px;padding:4px;border-radius:50%;color:#ffffff70;box-shadow:inset 0 0 0 2px #ffffff40}
+    .gn-frio .levou{background:#e3f6ff;color:#0b6fa8;box-shadow:0 0 10px #9fdcf5}
+    .gn-frio svg{width:100%;height:100%;display:block}
     .gn-camera{position:absolute;right:12px;top:12px;width:auto!important;min-height:44px!important;padding:6px 14px!important;display:flex;align-items:center;gap:8px;font-size:15px!important;pointer-events:auto}
     .gn-camera svg{width:22px;height:22px}
     .gn-avisos{position:absolute;left:12px;right:12px;top:62px;display:flex;flex-direction:column;align-items:center;gap:6px}
@@ -57,19 +72,31 @@
     .gn-jogar b{position:absolute;left:0;right:0;bottom:21px;text-align:center;font-size:18px;line-height:1.1;color:#fff}
     .gn-vazio .gn-jogar:before{background:#7d0f1d}.gn-vazio .gn-jogar svg{display:none}
     .gn-vazio .gn-jogar b{bottom:auto;top:50%;transform:translateY(-50%);font-size:16px}
+    .gn-vazio.gn-perto .gn-jogar:before{background:#12694a}
+    .gn-procure{position:absolute;left:12px;right:12px;bottom:calc(156px + env(safe-area-inset-bottom));display:flex;justify-content:center}
+    .gn-procure span{padding:6px 16px;border-radius:99px;background:#fff8ef;color:#b3192a;font-weight:800;font-size:16px;line-height:1.3;box-shadow:0 2px 10px #0006}
     .gn-lado{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;line-height:1.2;color:#fff8ef;text-shadow:0 1px 3px #000,0 0 6px #000}
     .gn-raiz .gn-recarregar{width:66px;height:66px;min-height:0;border-radius:50%;padding:0;display:grid;place-items:center;pointer-events:auto;touch-action:none;color:#33110f;position:relative;background:conic-gradient(#12694a calc(var(--p,0)*1%),#ffc94d 0)}
     .gn-recarregar:before{content:"";position:absolute;inset:6px;border-radius:50%;background:#ffc94d}
     .gn-recarregar svg{position:relative;width:32px;height:32px}
-    .gn-bolas{height:66px;display:flex;align-items:center;gap:3px;padding:0 9px;border-radius:99px;background:#33110fc7}
-    .gn-bolas svg{width:23px;height:23px;display:block;transition:transform .12s,opacity .12s}
-    .gn-bolas .fora{opacity:.22;transform:scale(.7)}
-    .gn-gelo{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:4px;text-align:center;padding:20px;color:#0c3a55;background:radial-gradient(ellipse at center,#d8f2fce8 25%,#8fcfeaf2 100%)}
-    .gn-geada{position:absolute;inset:0;width:100%;height:100%}
+    .gn-raiz:not(.gn-perto) .gn-recarregar{opacity:.5}
+    .gn-perto:not(.gn-cheio) .gn-recarregar{animation:gn-pulsa .7s ease-in-out infinite alternate}
+    @keyframes gn-pulsa{to{transform:scale(1.13);box-shadow:0 0 22px #ffc94d}}
+    .gn-bolas{height:66px;display:flex;align-items:center;gap:7px;padding:0 13px;border-radius:99px;background:#33110fc7}
+    .gn-bolas svg{width:30px;height:30px;display:block}
+    .gn-bolas .num{font-size:32px;min-width:19px;text-align:center}
+    .gn-gelo{position:absolute;inset:0;z-index:5;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;padding:20px;color:#0c3a55;background:radial-gradient(ellipse at center,#d8f2fcd9 20%,#8fcfeaf2 100%);box-shadow:inset 0 0 0 14px #e9f9ff,inset 0 0 90px 30px #fff;animation:gn-fecha .55s ease-out}
+    @keyframes gn-fecha{from{box-shadow:inset 0 0 0 0 #e9f9ff,inset 0 0 0 0 #fff}}
+    .gn-gelo svg.gn-geada,.gn-gelo svg.gn-estouro{position:absolute;inset:0;width:100%;height:100%}
+    .gn-geada{animation:gn-geia .6s ease-out}
+    @keyframes gn-geia{from{transform:scale(1.7);opacity:0}}
+    .gn-gelo .gn-estouro{overflow:visible}.gn-estouro{opacity:0;z-index:2;pointer-events:none;animation:gn-estoura 1s ease-out}
+    @keyframes gn-estoura{0%{transform:scale(.15);opacity:1}18%{transform:scale(1.15);opacity:1}45%{transform:scale(1.2) translateY(2%);opacity:1}100%{transform:scale(1.25) translateY(14%);opacity:0}}
     .gn-gelo>*:not(svg){position:relative}
-    .gn-gelo h2{font-size:34px}.gn-gelo .num{font-size:132px;color:#0b4f76}
-    .gn-gelo p{margin:0;font-size:22px;font-weight:800}.gn-gelo small{font-size:16px;font-weight:700}
-    @media(max-height:560px){.gn-raiz .gn-jogar{width:104px;height:104px}.gn-jogar b{bottom:15px;font-size:16px}.gn-jogar svg{width:48px;height:48px}.gn-gelo .num{font-size:90px}}
+    .gn-gelo h2{font-size:50px;color:#0b4f76}.gn-gelo .num{font-size:120px;color:#0b4f76}
+    .gn-gelo p{margin:0;font-size:24px;line-height:1.25;font-weight:800;overflow-wrap:anywhere}.gn-gelo small{font-size:18px;font-weight:800}
+    .gn-gelo .gn-frio{left:auto;top:auto;gap:8px}.gn-gelo .gn-frio span{width:46px;height:46px}
+    @media(max-height:560px){.gn-raiz .gn-jogar{width:104px;height:104px}.gn-jogar b{bottom:15px;font-size:16px}.gn-jogar svg{width:48px;height:48px}.gn-gelo .num{font-size:84px}.gn-procure{bottom:calc(130px + env(safe-area-inset-bottom))}}
   </style>`;
 
   function montar(ctx) {
@@ -83,34 +110,40 @@
     video.muted = true; // o atributo sozinho não basta em todos os navegadores
     const tela = ctx.tela(), g = tela.g;
     raiz.append(tela.c);
+    const FLOCOS = `<div class="gn-frio" role="img">${`<span>${ICONE.floco}</span>`.repeat(ACERTOS)}</div>`;
     raiz.insertAdjacentHTML('beforeend', `
       <div class="gn-hud">
-        <div class="gn-vidas" role="img" aria-label="Vidas">${`<span>${ICONE.vida}</span>`.repeat(VIDAS)}</div>
+        ${FLOCOS}
         <button class="gn-camera" hidden>${ICONE.camera}Ligar câmera</button>
         <div class="gn-avisos" aria-live="polite"></div>
+        <div class="gn-procure" hidden><span></span></div>
         <div class="gn-baixo">
-          <div class="gn-lado"><button class="gn-recarregar" aria-label="Segure para recarregar">${ICONE.recarga}</button>Recarregar</div>
+          <div class="gn-lado"><button class="gn-recarregar" aria-label="Segure para juntar neve">${ICONE.recarga}</button>Juntar neve</div>
           <button class="gn-jogar">${ICONE.bola}<b>Jogar</b></button>
-          <div class="gn-lado"><div class="gn-bolas">${`<span>${ICONE.bola}</span>`.repeat(BOLAS)}</div>Bolas</div>
+          <div class="gn-lado"><div class="gn-bolas">${ICONE.bola}<span class="num"></span></div>Bolas</div>
         </div>
       </div>
-      <div class="gn-gelo" hidden>${geada()}<h2>Você congelou!</h2><div class="num"></div><p>Volte para trás!</p><small></small></div>`);
+      <div class="gn-gelo" hidden>${geada()}<h2>Congelado!</h2><p></p><div class="num"></div>${FLOCOS}<small></small>${estouro()}</div>`);
     const $ = s => raiz.querySelector(s);
     const botao = $('.gn-jogar'), rotulo = $('.gn-jogar b'), recarregar = $('.gn-recarregar'), painelGelo = $('.gn-gelo');
 
     /* ---------- estado ---------- */
-    let vidas = VIDAS, bolas = BOLAS, ultimoTiro = 0, contagemTiros = 0;
+    let acertos = 0, bolas = BOLAS, ultimoTiro = 0, contagemTiros = 0;
     let geladoAte = 0, escudoAte = 0, seguro = null;
     let camera = null, minhaCamera = null;
-    const vistos = new Map();     // número -> última leitura da folha
+    const vistos = new Map();     // número -> última leitura da folha no peito
+    const montes = new Map();     // número -> última leitura da folha de montinho
+    let montesReais = false, pertoAte = 0;
     const gelados = new Map();    // uid -> até quando está congelado
     const treinoFolhas = new Map(); // no treino, folhas soltas também servem de alvo
     const pendentes = new Map();  // tiro enviado, esperando a confirmação do alvo
-    const voando = [], flocos = [], textos = [], manchas = [];
+    const voando = [], flocos = [], textos = [];
     let bonecos = [], contra = [], tremor = 0, brilho = 0;
     let porNumero = new Map(), porUid = new Map(), haInimigo = false;
 
-    const congelado = () => agora() < geladoAte;
+    const congelado = () => agora() < geladoAte, perto = () => agora() < pertoAte;
+    // Sem câmera não dá para ler as folhas do chão: esse jogador fica com os virtuais.
+    const montesVirtuais = () => !montesReais || !camera;
     const comBonecos = () => solo || !camera || !haInimigo;
 
     function atualizarGente() {
@@ -132,15 +165,19 @@
     }
 
     function atualizarHud() {
-      raiz.classList.toggle('gn-vazio', bolas === 0);
-      rotulo.innerHTML = bolas ? 'Jogar' : 'Segure ou<br>chacoalhe';
-      [...$('.gn-bolas').children].forEach((e, i) => e.classList.toggle('fora', i >= bolas));
-      [...$('.gn-vidas').children].forEach((e, i) => e.classList.toggle('fora', i >= vidas));
-      Object.assign(raiz.dataset, { bolas, vidas, gelado: congelado() ? 1 : 0, camera: camera ? 1 : 0 });
+      const p = perto();
+      raiz.classList.toggle('gn-vazio', bolas === 0); raiz.classList.toggle('gn-perto', p); raiz.classList.toggle('gn-cheio', bolas === BOLAS);
+      rotulo.innerHTML = bolas ? 'Jogar' : p ? 'Segure ou<br>chacoalhe' : 'Sem neve!';
+      $('.gn-bolas .num').textContent = bolas;
+      for (const caixa of raiz.querySelectorAll('.gn-frio')) {
+        caixa.setAttribute('aria-label', `Levou ${acertos} de ${ACERTOS}`);
+        [...caixa.children].forEach((e, i) => e.classList.toggle('levou', i < acertos));
+      }
+      Object.assign(raiz.dataset, { bolas, acertos, gelado: congelado() ? 1 : 0, camera: camera ? 1 : 0, perto: p ? 1 : 0, montes: montesVirtuais() ? 'virtuais' : 'reais' });
     }
 
     /* ---------- câmera ---------- */
-    function semCamera() { camera = null; video.hidden = true; $('.gn-camera').hidden = !navigator.mediaDevices; vistos.clear(); atualizarHud() }
+    function semCamera() { camera = null; video.hidden = true; $('.gn-camera').hidden = !navigator.mediaDevices; vistos.clear(); montes.clear(); atualizarHud() }
     function usarCamera(stream) {
       camera = stream; video.srcObject = stream; video.hidden = false; $('.gn-camera').hidden = true;
       const tocar = video.play(); if (tocar) tocar.catch(() => {});
@@ -163,7 +200,7 @@
     if (ctx.stream && ctx.stream.active) usarCamera(ctx.stream); else semCamera();
 
     /* ---------- leitura das folhas ---------- */
-    let lado = 640, proximaLeitura = 0, custo = 0, leituras = 0, intervalo = 100;
+    let lado = 640, proximaLeitura = 0, custo = 0, leituras = 0, leiturasChao = 0, vez = 0, intervalo = 100;
     const paraTela = p => { // coordenadas do vídeo -> tela, com object-fit: cover
       const e = Math.max(tela.l / video.videoWidth, tela.a / video.videoHeight);
       return { x: (p.x - video.videoWidth / 2) * e + tela.l / 2, y: (p.y - video.videoHeight / 2) * e + tela.a / 2 };
@@ -172,13 +209,21 @@
       const ini = agora();
       if (!camera || ini < proximaLeitura || document.hidden || congelado() || video.readyState < 2 || !video.videoWidth) return;
       const L = video.videoWidth, A = video.videoHeight, menor = Math.min(L, A);
-      // Uma em cada quatro leituras vê a imagem mais aberta (reduzida), para quem está bem perto.
-      const aberta = ++leituras % 4 === 0 && menor > lado * 1.2;
-      const r = aberta ? menor : Math.min(lado, menor);
+      // Uma leitura do chão a cada três; duas a cada três quando a pessoa procura neve.
+      const procura = bolas === 0 || (temGiro && olhar.frente[2] < -.45), resto = ++vez % 3;
+      const chao = procura ? resto !== 0 : resto === 0;
       let achados = [];
-      try { achados = Marcadores.ler(video, { x: Math.round((L - r) / 2), y: Math.round((A - r) / 2), l: r, a: r }, aberta ? 480 : 800) } catch (e) { console.warn(e) }
+      try {
+        if (chao) { // alterna a imagem inteira (montinho perto, em qualquer canto) e o centro ampliado (longe)
+          const tudo = ++leiturasChao % 3 !== 0, q = Math.min(lado, menor);
+          achados = Marcadores.lerParede(video, tudo ? { x: 0, y: 0, l: L, a: A } : { x: Math.round((L - q) / 2), y: Math.round((A - q) / 2), l: q, a: q }, tudo && lado < 640 ? 640 : 800);
+        } else { // uma em cada quatro vê a imagem mais aberta (reduzida), para quem está bem perto
+          const aberta = ++leituras % 4 === 0 && menor > lado * 1.2, r = aberta ? menor : Math.min(lado, menor);
+          achados = Marcadores.ler(video, { x: Math.round((L - r) / 2), y: Math.round((A - r) / 2), l: r, a: r }, aberta ? 480 : 800);
+        }
+      } catch (e) { console.warn(e) }
       const t = agora();
-      for (const m of achados) if (m.n !== eu.n) registrarVista(m, t);
+      for (const m of achados) if (chao) registrarMonte(m, t, menor); else if (m.n !== eu.n) registrarVista(m, t);
       custo = custo ? custo * .8 + (t - ini) * .2 : t - ini;
       if (custo > 40 && lado > 480) { lado = 480; custo = 0 } // celular mais lento: recorte menor
       intervalo = Math.max(100, custo * 2.2);
@@ -193,13 +238,23 @@
       if (dist < Math.max(56, tam * 1.5)) v.naMira = t; // a folha é menor que a pessoa: folga
       vistos.set(m.n, v);
     }
+    function registrarMonte(m, t, menor) {
+      const maior = q => Math.max(...q.map((p, i) => Math.hypot(p.x - q[(i + 1) % 4].x, p.y - q[(i + 1) % 4].y))); // deitada, um lado encolhe
+      const rel = maior(m.cantos) / menor, c = paraTela(m), cantos = m.cantos.map(paraTela), l = maior(cantos);
+      const area = Math.abs(cantos.reduce((s, p, i) => { const q = cantos[(i + 1) % 4]; return s + p.x * q.y - q.x * p.y }, 0)) / 2;
+      const antes = montes.get(m.n), certo = !!antes && (antes.certo || t - antes.t < 1500);
+      montes.set(m.n, { x: c.x, y: c.y, l, achatado: limitar(area / (l * l), .25, 1), t, certo, desenho: antes && t - antes.t < 900 ? antes.desenho : null });
+      if (!certo) return; // uma leitura solta pode ser engano: espera a segunda
+      if (!montesReais) { montesReais = true; ctx.enviar('montes', {}); atualizarHud() }
+      if (rel >= TAMANHO_PERTO) pertoAte = t + PERTO;
+    }
     ctx.cada(33, lerFolhas);
 
-    const janela = () => Math.max(MEMORIA, intervalo * 1.6);
+    const janela = () => Math.max(MEMORIA, intervalo * 2.6);
     function donoDaFolha(n) {
       if (!solo) return porNumero.get(n);
       const uid = 'folha-' + n;
-      if (!treinoFolhas.has(uid)) treinoFolhas.set(uid, { uid, n, nome: 'Folha ' + n, time: (n + 1) % 2, on: true, vidas: VIDAS });
+      if (!treinoFolhas.has(uid)) treinoFolhas.set(uid, { uid, n, nome: 'Folha ' + n, time: (n + 1) % 2, on: true, acertos: 0 });
       return treinoFolhas.get(uid);
     }
     function naMira() { // inimigo mais perto do centro; se não houver, um aliado
@@ -230,9 +285,14 @@
       const z = [ca * sc + sa * sb * cc, sa * sc - ca * sb * cc, cb * cc];
       const o = ((screen.orientation && screen.orientation.angle) || 0) * G, so = Math.sin(o), co = Math.cos(o);
       const novo = { dir: x.map((v, i) => v * co - y[i] * so), topo: x.map((v, i) => v * so + y[i] * co), frente: z.map(v => -v) };
-      if (!temGiro) { temGiro = true; Object.assign(olhar, novo); norte = Math.atan2(olhar.frente[0], olhar.frente[1]) }
+      if (!temGiro) { temGiro = true; Object.assign(olhar, novo); norte = rumo() }
       else for (const k in novo) olhar[k] = olhar[k].map((v, i) => v + (novo[k][i] - v) * .5); // tira o tremido
     });
+    // Para que lado a câmera aponta na horizontal; continua firme com o celular virado para o chão.
+    function rumo() {
+      const { frente: f, topo: u } = olhar, c = Math.hypot(f[0], f[1]);
+      return Math.atan2(f[0] * c - u[0] * f[2], f[1] * c - u[1] * f[2]);
+    }
     const angulo = ang => ang + norte + arraste;
     function projetar(ang, dist, alt) { // alt em metros em relação aos olhos
       const h = angulo(ang), p = [Math.sin(h) * dist, Math.cos(h) * dist, alt];
@@ -241,7 +301,7 @@
       return { x: tela.l / 2 + em(olhar.dir) / prof * foco, y: tela.a / 2 - em(olhar.topo) / prof * foco, e: foco / prof };
     }
     const desvio = ang => { // ângulo entre a câmera e um boneco: negativo = à esquerda
-      const d = angulo(ang) - Math.atan2(olhar.frente[0], olhar.frente[1]);
+      const d = angulo(ang) - rumo();
       return Math.atan2(Math.sin(d), Math.cos(d));
     };
     let dedo = null;
@@ -249,7 +309,7 @@
     ctx.evento(tela.c, 'pointermove', e => {
       if (!dedo || dedo.id !== e.pointerId) return;
       arraste += (e.clientX - dedo.x) / foco * 1.3;
-      if (!temGiro) { inclina = limitar(inclina + (e.clientY - dedo.y) / foco, -.45, .35); olharSemGiro() }
+      if (!temGiro) { inclina = limitar(inclina + (e.clientY - dedo.y) / foco * 1.3, -1, .35); olharSemGiro() }
       dedo.x = e.clientX; dedo.y = e.clientY;
     });
     for (const t of ['pointerup', 'pointercancel']) ctx.evento(tela.c, t, e => { if (dedo && dedo.id === e.pointerId) dedo = null });
@@ -263,19 +323,29 @@
       ctx.som('arremesso'); ctx.vibrar(15);
       if (!bolas) ctx.depois(VOO, () => { if (!bolas) ctx.som('toque') });
     }
-    function encher() {
-      if (bolas === BOLAS || congelado() || !ctx.rolando()) return;
-      bolas = BOLAS; seguro = null; atualizarHud(); ctx.som('madeira'); ctx.vibrar([20, 30, 20]);
+    let ultimaBola = 0, ultimaBronca = 0;
+    function juntar() { // uma bola por vez, só perto de um montinho
+      const t = agora();
+      if (bolas === BOLAS || congelado() || !ctx.rolando() || t - ultimaBola < 280) return;
+      if (!perto()) { semMontinho(); return }
+      ultimaBola = t; bolas++; atualizarHud(); ctx.som('madeira'); ctx.vibrar(25);
+      respingar(tela.l / 2, tela.a * .72, 10, .9);
+      if (bolas === BOLAS) { flutuar('Mãos cheias!', tela.l / 2, tela.a / 2 - 60, COR.ouro); ctx.som('ponto') }
+    }
+    function semMontinho() {
+      if (agora() - ultimaBronca < 3500) return;
+      ultimaBronca = agora(); avisar('Chegue perto de um montinho de neve');
     }
     function segurar(el, e) {
       if (!ctx.rolando() || congelado() || bolas === BOLAS) return;
+      if (!perto()) { semMontinho(); return }
       seguro = { el, id: e.pointerId, ini: agora() };
       try { el.setPointerCapture(e.pointerId) } catch {}
     }
     ctx.evento(botao, 'pointerdown', e => { if (bolas) jogar(); else segurar(botao, e) });
-    ctx.evento(botao, 'click', e => { if (e.detail === 0) bolas ? jogar() : encher() }); // teclado
+    ctx.evento(botao, 'click', e => { if (e.detail === 0) bolas ? jogar() : juntar() }); // teclado
     ctx.evento(recarregar, 'pointerdown', e => segurar(recarregar, e));
-    ctx.evento(recarregar, 'click', e => { if (e.detail === 0) encher() });
+    ctx.evento(recarregar, 'click', e => { if (e.detail === 0) juntar() });
     for (const el of [botao, recarregar]) for (const t of ['pointerup', 'pointercancel']) ctx.evento(el, t, e => { if (seguro && seguro.id === e.pointerId) seguro = null });
 
     const picos = []; let acimaDoPico = false;
@@ -284,10 +354,10 @@
       const forca = a && a.x != null ? Math.hypot(a.x, a.y, a.z) : b && b.x != null ? Math.abs(Math.hypot(b.x, b.y, b.z) - 9.8) : 0;
       if (forca < 6) acimaDoPico = false;
       if (forca < 11 || acimaDoPico) return;
-      acimaDoPico = true; // dois trancos em menos de 0,8 s; andar fica abaixo disso
+      acimaDoPico = true; // dois trancos em menos de 0,8 s dão uma bola; andar fica abaixo disso
       const t = agora(); picos.push(t);
       while (t - picos[0] > 800) picos.shift();
-      if (picos.length >= 2) { picos.length = 0; encher() }
+      if (picos.length >= 2) { picos.length = 0; if (perto()) juntar() }
     });
 
     /* ---------- impacto ---------- */
@@ -316,8 +386,10 @@
       ctx.somar(pontos); brilho = agora(); flutuar(texto || '+' + pontos, x, y - 46, COR.ouro); ctx.som('ponto'); ctx.vibrar(35);
     }
     function acertarFolhaDeTreino(j, v) {
-      if (--j.vidas > 0) return pontuar(v.x, v.y, PONTOS.acerto);
-      j.vidas = VIDAS; gelados.set(j.uid, agora() + GELO);
+      const ultimo = ++j.acertos >= ACERTOS;
+      gelados.set(j.uid, agora() + (ultimo ? GELO : GELO_CURTO));
+      if (!ultimo) return pontuar(v.x, v.y, PONTOS.acerto);
+      j.acertos = 0;
       pontuar(v.x, v.y, PONTOS.acerto + PONTOS.gelo, 'Congelou! +' + (PONTOS.acerto + PONTOS.gelo)); ctx.som('sino');
       avisar('Você congelou ' + j.nome, true);
     }
@@ -328,7 +400,7 @@
       if (congelado() || agora() < escudoAte) { ctx.enviar('nada', { id: d.id, gelo: congelado() }, j.uid); return }
       const gelou = levar(j.nome);
       ctx.enviar('valeu', { id: d.id, gelou }, j.uid);
-      if (gelou) ctx.enviar('gelou', { por: j.uid });
+      ctx.enviar('gelou', { por: j.uid, ultimo: gelou });
     });
     ctx.ouvir('valeu', (d, j) => {
       const p = d && pendentes.get(d.id); if (!p || !j || j.uid !== p.uid) return;
@@ -342,35 +414,44 @@
     });
     ctx.ouvir('gelou', (d, j) => { // vem de quem congelou, para todos
       if (!d || !j) return;
-      gelados.set(j.uid, agora() + GELO);
-      avisar(d.por === eu.uid ? 'Você congelou ' + j.nome : nomeDe(d.por) + ' congelou ' + j.nome, d.por === eu.uid);
+      gelados.set(j.uid, agora() + (d.ultimo ? GELO : GELO_CURTO));
+      if (d.ultimo) avisar(d.por === eu.uid ? 'Você congelou ' + j.nome : nomeDe(d.por) + ' congelou ' + j.nome, d.por === eu.uid);
     });
 
-    function levar(quem) { // devolve true se este acerto congelou
-      vidas--; tremor = agora(); sujar(); ctx.som('neve'); ctx.vibrar([90, 40, 90]);
-      const gelou = vidas <= 0;
-      if (gelou) {
-        geladoAte = agora() + GELO; vidas = VIDAS; seguro = null; voando.length = 0; contra = [];
-        painelGelo.hidden = false; $('.gn-gelo small').textContent = quem + ' acertou você'; contarGelo(); ctx.som('erro');
-      } else avisar(quem + ' acertou você!', true);
-      atualizarHud();
-      return gelou;
+    // Assim que alguém lê uma folha de montinho, os virtuais somem para todos.
+    ctx.ouvir('montes', () => { if (!montesReais) { montesReais = true; pertoAte = 0; atualizarHud(); if (camera) avisar('Montinhos de neve: folhas no chão', true) } });
+    ctx.ouvir('montes?', (d, j) => { if (montesReais && j) ctx.enviar('montes', {}, j.uid) }); // quem entrou atrasado pergunta
+    const perguntar = () => { if (!solo && !montesReais) ctx.enviar('montes?', {}) };
+    ctx.depois(300, perguntar); ctx.cada(12000, perguntar);
+
+    function levar(quem) { // devolve true se foi o terceiro acerto, o do gelo longo
+      acertos++; tremor = agora();
+      const ultimo = acertos >= ACERTOS;
+      geladoAte = agora() + (ultimo ? GELO : GELO_CURTO); seguro = null; contra = []; ultimoSegundo = 0;
+      for (const b of bonecos) b.braco = 0;
+      $('.gn-gelo p').textContent = quem + ' te acertou';
+      $('.gn-gelo small').textContent = ultimo ? 'Terceiro acerto! Volte para trás!' : acertos + 'º acerto. No 3º, gelo de 8 segundos';
+      painelGelo.hidden = false; contarGelo(); atualizarHud();
+      ctx.som('neve'); ctx.som('erro'); ctx.som('agua'); ctx.vibrar(ultimo ? [200, 60, 200, 60, 400] : [180, 60, 180]);
+      ctx.depois(130, () => { ctx.som('neve'); ctx.som('sino') });
+      return ultimo;
     }
     let ultimoSegundo = 0;
-    function contarGelo() { const s = Math.ceil((geladoAte - agora()) / 1000); if (s !== ultimoSegundo && s > 0) { ultimoSegundo = s; $('.gn-gelo .num').textContent = s } }
+    function contarGelo() { const s = Math.ceil((geladoAte - agora()) / 1000); if (s !== ultimoSegundo && s > 0) { if (ultimoSegundo) ctx.som('bipe'); ultimoSegundo = s; $('.gn-gelo .num').textContent = s } }
     function descongelar() {
-      painelGelo.hidden = true; geladoAte = 0; escudoAte = agora() + ESCUDO; bolas = BOLAS; manchas.length = 0;
-      atualizarHud(); ctx.som('vai'); ctx.vibrar(60); avisar('De volta! Protegido por 3 segundos', true);
+      painelGelo.hidden = true; geladoAte = 0; escudoAte = agora() + ESCUDO; if (acertos >= ACERTOS) acertos = 0;
+      proximoAtaque = Math.max(proximoAtaque, agora() + ESCUDO + 2500);
+      atualizarHud(); ctx.som('vai'); ctx.vibrar(60); avisar('De volta! Protegido por 2 segundos', true);
     }
 
     /* ---------- bonecos de neve virtuais ---------- */
     const VAGAS = [.07, -.36, .5, -.8, .95, -1.25, 1.4];
-    let proximoBoneco = 0;
+    let proximoBoneco = 0, proximoAtaque = 0;
     function nascer(t) {
       const livres = VAGAS.filter(v => !bonecos.some(b => Math.abs(b.vaga - v) < .3));
       if (!livres.length) return;
       const vaga = livres[0] === VAGAS[0] ? livres[0] : livres[ctx.aleatorio() * Math.min(4, livres.length) | 0];
-      bonecos.push({ vaga, ang: vaga + (ctx.aleatorio() - .5) * .1, dist: 3 + ctx.aleatorio() * 2.2, vida: 2, nasce: t, estilo: ctx.aleatorio() * 3 | 0, fase: ctx.aleatorio() * 6, tiro: t + 4000 + ctx.aleatorio() * 4000, dor: 0 });
+      bonecos.push({ vaga, ang: vaga + (ctx.aleatorio() - .5) * .1, dist: 3 + ctx.aleatorio() * 2.2, vida: 2, nasce: t, estilo: ctx.aleatorio() * 3 | 0, fase: ctx.aleatorio() * 6, dor: 0 });
       proximoBoneco = t + 900;
     }
     function bonecoNaMira() {
@@ -383,7 +464,7 @@
       return melhor;
     }
     function acertarBoneco(b, x, y) {
-      respingar(x, y, 20, 1.2); b.dor = agora(); b.braco = 0; b.tiro = agora() + 3500 + Math.random() * 3000;
+      respingar(x, y, 20, 1.2); b.dor = agora(); if (b.braco) { b.braco = 0; proximoAtaque = agora() + 3500 }
       if (--b.vida > 0) return pontuar(x, y, PONTOS.boneco);
       bonecos = bonecos.filter(o => o !== b);
       const p = projetar(b.ang, b.dist, -.65); if (p) respingar(p.x, p.y, 40, 2);
@@ -394,18 +475,30 @@
       if (!comBonecos()) { bonecos = []; contra = []; return }
       if (bonecos.length < 4 && t > proximoBoneco) nascer(t);
       if (!ctx.rolando() || congelado()) return;
-      for (const b of bonecos) {
-        if (b.braco && t - b.braco > 650) { // levanta o braço antes: dá tempo de reagir
-          b.braco = 0; b.tiro = t + 6000 + Math.random() * 5000;
-          contra.push({ b, ini: t, dur: 950, erra: Math.random() < .5 ? (Math.random() < .5 ? -1 : 1) : 0 }); ctx.som('arremesso');
-        } else if (!b.braco && t > b.tiro) {
-          const p = projetar(b.ang, b.dist, -.65);
-          if (p && p.x > 20 && p.x < tela.l - 20 && !contra.length && !bonecos.some(o => o.braco)) b.braco = t; else b.tiro = t + 900;
+      if (!proximoAtaque) proximoAtaque = t + 6000;
+      const atacante = bonecos.find(b => b.braco);
+      if (atacante) { // levanta o braço antes: dá tempo de acertar o boneco, a bola, ou virar
+        if (t - atacante.braco > atacante.preparo) {
+          const fora = naTela(atacante) ? 0 : Math.sign(desvio(atacante.ang)) || 1;
+          contra.push({ b: atacante, fora, rumo: rumo() - arraste, ini: t, dur: 1150, erra: Math.random() < .35 ? (Math.random() < .5 ? -1 : 1) : 0 });
+          atacante.braco = 0; proximoAtaque = t + 5500 + Math.random() * 3000; ctx.som('arremesso');
         }
+      } else if (t > proximoAtaque && !contra.length && t - bonecos.reduce((m, b) => Math.max(m, b.nasce), 0) > 600) {
+        const vista = bonecos.filter(naTela), b = vista.length && Math.random() < .7 ? vista[0] : bonecos[Math.random() * bonecos.length | 0];
+        if (b) { b.braco = t; b.preparo = naTela(b) ? 1200 : 2000; ctx.som('bipe'); ctx.vibrar(40) }
       }
-      for (const c of contra) if (!c.fim && t - c.ini >= c.dur) { c.fim = true; if (!c.erra && t > escudoAte) levar('Boneco de neve') }
+      raiz.dataset.ataque = bonecos.some(b => b.braco) ? 1 : 0;
+      for (const c of contra) {
+        const virou = rumo() - arraste - c.rumo, d = Math.atan2(Math.sin(virou), Math.cos(virou));
+        if (!c.erra && Math.abs(d) > .42) { c.erra = -Math.sign(d); c.desviou = true } // virou o corpo: escapou
+        if (c.fim || t - c.ini < c.dur) continue;
+        c.fim = true;
+        if (c.desviou) flutuar('Desviou!', tela.l / 2, tela.a / 2 - 60, COR.neve);
+        else if (!c.erra && t > escudoAte) { levar('Boneco de neve'); return }
+      }
       contra = contra.filter(c => !c.fim);
     }
+    function naTela(b) { const p = projetar(b.ang, b.dist, -.65); return !!p && p.x > 10 && p.x < tela.l - 10 && p.y > 0 && p.y < tela.a }
 
     /* ---------- desenho ---------- */
     function respingar(x, y, n, forca) {
@@ -415,13 +508,6 @@
       }
     }
     function flutuar(txt, x, y, cor) { textos.push({ txt, x: limitar(x, 110, Math.max(110, tela.l - 110)), y: limitar(y, 170, tela.a / 2 - 58), cor, ini: agora() }); if (textos.length > 4) textos.shift() }
-    function sujar() { // neve grudada na tela de quem foi atingido
-      for (let i = 0; i < 6; i++) {
-        const r = 22 + Math.random() * 40, pontas = Array.from({ length: 11 }, (_, k) => { const a = k / 11 * 6.283, d = r * (.75 + Math.random() * .75); return { x: Math.cos(a) * d, y: Math.sin(a) * d, r: r * (.12 + Math.random() * .26) } });
-        manchas.push({ x: tela.l * (.1 + Math.random() * .8), y: tela.a * (.12 + Math.random() * .6), r, pontas, ini: agora(), desce: 14 + Math.random() * 40 });
-      }
-      while (manchas.length > 14) manchas.shift();
-    }
     const circulo = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill() };
     function escrever(txt, x, y, tam, cor, alinhar = 'center') {
       g.font = `${tam}px ${TITULO}`; g.textAlign = alinhar; g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -451,10 +537,10 @@
       g.save(); g.translate(l / 2, a / 2); g.rotate(giro); g.translate(0, h);
       const ceu = g.createLinearGradient(0, -a * .75, 0, 0); ceu.addColorStop(0, '#13294b'); ceu.addColorStop(.7, '#35527f'); ceu.addColorStop(1, '#d08f8f');
       g.fillStyle = ceu; g.fillRect(-R, -R * 2, R * 2, R * 2);
-      const rumo = Math.atan2(olhar.frente[0], olhar.frente[1]) - norte - arraste;
+      const lado = rumo() - norte - arraste;
       for (const [cor, alt, fr, base] of [['#8ca3c4', 34, 3, 26], ['#b9cbe0', 20, 5, 10]]) {
         g.fillStyle = cor; g.beginPath(); g.moveTo(-R, 4);
-        for (let x = -R; x <= R; x += 14) { const an = rumo + Math.atan(x / foco); g.lineTo(x, -base - alt * (.6 + .4 * Math.sin(an * fr) + .3 * Math.sin(an * (fr * 2 + 1) + 1))) }
+        for (let x = -R; x <= R; x += 14) { const an = lado + Math.atan(x / foco); g.lineTo(x, -base - alt * (.6 + .4 * Math.sin(an * fr) + .3 * Math.sin(an * (fr * 2 + 1) + 1))) }
         g.lineTo(R, 4); g.fill();
       }
       const chao = g.createLinearGradient(0, 0, 0, a * .7); chao.addColorStop(0, '#d5e4ee'); chao.addColorStop(1, '#fff8ef');
@@ -490,11 +576,11 @@
         g.fillStyle = '#fff8ef'; g.beginPath(); g.ellipse(0, -.9, .15, .036, 0, 0, 6.2832); g.fill(); circulo(.2, -.96, .042);
       }
       g.restore();
-      if (b.braco) escrever('!', p.x, p.y - e * 1.3, 34, COR.ouro);
+      if (b.braco) escrever('Cuidado!', limitar(p.x, 70, tela.l - 70), Math.max(130, p.y - e * 1.27), 24 + Math.sin(t / 70) * 3, COR.ouro);
     }
     function desenharContra(t) {
       for (const c of contra) {
-        const k = limitar((t - c.ini) / c.dur, 0, 1), de = projetar(c.b.ang, c.b.dist, .15) || { x: tela.l / 2, y: tela.a / 2 };
+        const k = limitar((t - c.ini) / c.dur, 0, 1), de = c.fora ? { x: c.fora > 0 ? tela.l + 40 : -40, y: tela.a * .4 } : projetar(c.b.ang, c.b.dist, .15) || { x: tela.l / 2, y: 0 };
         const q = k * k;
         c.x = de.x + (tela.l / 2 + c.erra * tela.l * .85 - de.x) * q; c.y = de.y + (tela.a / 2 - de.y) * q - Math.sin(k * Math.PI) * 60; c.r = 7 + q * 80;
         bolaDeNeve(c.x, c.y, c.r);
@@ -535,13 +621,92 @@
       }
       if (festa) { g.globalAlpha = festa; g.strokeStyle = COR.ouro; g.lineWidth = 6; g.beginPath(); g.arc(x, y, 34 + (1 - festa) * 46, 0, 6.2832); g.stroke(); g.globalAlpha = 1 }
     }
-    function setaParaBoneco() { // nenhum boneco à vista: mostra para que lado virar
-      if (!comBonecos() || !bonecos.length) return;
-      const ds = bonecos.map(b => desvio(b.ang)).sort((a, b) => Math.abs(a) - Math.abs(b)), meia = Math.atan(tela.l / 2 / foco);
-      if (Math.abs(ds[0]) < meia) return;
-      const s = Math.sign(ds[0]), x = s > 0 ? tela.l - 30 : 30, y = tela.a / 2;
-      g.lineCap = g.lineJoin = 'round'; for (const [cor, esp] of [['#33110f', 15], [COR.ouro, 8]]) { g.strokeStyle = cor; g.lineWidth = esp; g.beginPath(); g.moveTo(x - s * 9, y - 20); g.lineTo(x + s * 9, y); g.lineTo(x - s * 9, y + 20); g.stroke() }
-      escrever('Vire', s > 0 ? tela.l - 14 : 14, y + 46, 18, COR.neve, s > 0 ? 'right' : 'left');
+    /* Montinho de neve: camadas empilhadas na direção "para cima" do mundo.
+       achatado = quanto o círculo do chão aparece deitado (1 = visto de cima). */
+    const cristais = Array.from({ length: 9 }, (_, i) => ({ a: i * 2.4, d: .25 + i * 37 % 60 / 80, f: i * 1.7 }));
+    function monte(x, y, R, achatado, t, aqui) {
+      const pronto = aqui && bolas < BOLAS;
+      const n = Math.hypot(olhar.dir[2], olhar.topo[2]), giro = temGiro && n > .15 ? Math.atan2(olhar.dir[2], olhar.topo[2]) : 0;
+      const alto = R * .95 * Math.sqrt(Math.max(0, 1 - achatado * achatado)), pulso = .5 + Math.sin(t / 260) * .5;
+      g.save(); g.translate(x, y); g.rotate(giro);
+      const luz = Math.max(R * 2.1, 62), brilhoChao = g.createRadialGradient(0, 0, luz * .2, 0, 0, luz); // o brilho nunca fica menor que isto: vê-se de longe
+      brilhoChao.addColorStop(0, pronto ? '#ffe08aee' : '#bfeaffee'); brilhoChao.addColorStop(1, pronto ? '#ffc94d00' : '#8fd6ff00');
+      g.save(); g.scale(1 + pulso * .08, Math.max(.45, achatado) * (1 + pulso * .08)); g.fillStyle = brilhoChao; circulo(0, 0, luz); g.restore();
+      const facho = Math.max(150, R * 2) * (alto / R + .15), larg = Math.max(16, R * .5), raio = g.createLinearGradient(0, 0, 0, -facho);
+      raio.addColorStop(0, '#ffffffa0'); raio.addColorStop(1, '#ffffff00'); g.fillStyle = raio;
+      g.beginPath(); g.moveTo(-larg, 0); g.lineTo(-larg * .5, -facho); g.lineTo(larg * .5, -facho); g.lineTo(larg, 0); g.fill();
+      const camada = (k, raioK, cor, dx = 0) => { g.fillStyle = cor; g.beginPath(); g.ellipse(dx * R, -alto * k, R * raioK, R * raioK * achatado, 0, 0, 6.2832); g.fill() };
+      g.fillStyle = '#0d203866'; g.beginPath(); g.ellipse(R * .08, R * .1 * achatado, R * 1.12, R * 1.12 * achatado, 0, 0, 6.2832); g.fill();
+      for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; g.fillStyle = '#c4dfec'; g.beginPath(); g.ellipse(Math.cos(a) * R * .88, Math.sin(a) * R * .88 * achatado, R * .2, R * .2 * Math.max(.5, achatado), 0, 0, 6.2832); g.fill() }
+      const CAMADAS = 14, tom = k => `rgb(${184 + 71 * k | 0},${214 + 41 * k | 0},${232 + 23 * k | 0})`;
+      for (let i = 0; i <= CAMADAS; i++) { const k = i / CAMADAS; camada(k, Math.pow(Math.cos(k * Math.PI / 2), .8) * (1 + Math.sin(i * 2.1) * .015) + .02, tom(k)) }
+      for (let i = 1; i <= CAMADAS; i++) { const k = i / CAMADAS; camada(k, Math.pow(Math.cos(k * Math.PI / 2), .8) * .72, tom(Math.min(1, k * .6 + .5)), -.13 * (1 - k)) }
+      if (R > 26) for (const [dx, dy, r] of [[-.95, .3, .2], [-.62, .62, .23], [.86, .46, .21]]) bolaDeNeve(dx * R, dy * R * achatado - r * R * .5, r * R);
+      for (const c of cristais) {
+        const f = Math.max(0, Math.sin(t / 330 + c.f)), r = Math.max(4, R * .1) * f, cx = Math.cos(c.a) * c.d * R, cy = Math.sin(c.a) * c.d * R * achatado - alto * (1 - c.d) * .8;
+        g.fillStyle = pronto ? '#ffc94d' : '#5fc3f2'; g.beginPath(); g.moveTo(cx, cy - r); g.quadraticCurveTo(cx, cy, cx + r, cy); g.quadraticCurveTo(cx, cy, cx, cy + r); g.quadraticCurveTo(cx, cy, cx - r, cy); g.quadraticCurveTo(cx, cy, cx, cy - r); g.fill();
+      }
+      g.restore();
+      const topo = y - alto - Math.max(28, R * .22);
+      if (bolas === BOLAS || x < 0 || x > tela.l || topo > tela.a - 160) return;
+      const txt = pronto ? 'Chacoalhe ou segure!' : montesVirtuais() ? 'Mire aqui' : 'Chegue perto';
+      escrever(txt, limitar(x, 105, tela.l - 105), limitar(topo, 130, tela.a - 215), pronto ? 24 : 18, pronto ? COR.ouro : COR.neve);
+    }
+    const ondeMonte = ang => projetar(ang, DIST_MONTE, CHAO);
+    function desenharMontes(t) {
+      if (montesVirtuais()) {
+        const deitado = limitar(-olhar.frente[2], .25, 1);
+        for (const ang of MONTES) {
+          const p = ondeMonte(ang); if (!p || p.x < -200 || p.x > tela.l + 200 || p.y > tela.a + 200) continue;
+          const d = Math.hypot(p.x - tela.l / 2, p.y - tela.a / 2), naMao = d < p.e * .4 + 30;
+          if (naMao) pertoAte = t + PERTO;
+          monte(p.x, p.y, p.e * .3, deitado, t, naMao);
+        }
+      } else for (const [n, m] of montes) {
+        const idade = t - m.t; if (idade > PERTO) { montes.delete(n); continue }
+        if (idade > 900 || !m.certo) continue;
+        const v = m.desenho = m.desenho ? Object.fromEntries(['x', 'y', 'l', 'achatado'].map(k => [k, m.desenho[k] + (m[k] - m.desenho[k]) * .4])) : { x: m.x, y: m.y, l: m.l, achatado: m.achatado };
+        g.globalAlpha = 1; monte(v.x, v.y, v.l * 1.45, v.achatado, t, perto());
+      }
+    }
+
+    /* Setas nas bordas: de onde vem o ataque, onde há neve, onde estão os bonecos. */
+    function seta(x, y, ang, cor, txt, cresce = 1) {
+      g.save(); g.translate(x, y); g.rotate(ang); g.scale(cresce, cresce); g.lineCap = g.lineJoin = 'round';
+      for (const [c, esp] of [['#33110f', 16], [cor, 9]]) { g.strokeStyle = c; g.lineWidth = esp; g.beginPath(); g.moveTo(-9, -20); g.lineTo(9, 0); g.lineTo(-9, 20); g.stroke() }
+      g.restore(); if (!txt) return;
+      const s = Math.abs(ang) < 1 ? 1 : Math.abs(ang) > 2 ? -1 : 0;
+      escrever(txt, s > 0 ? tela.l - 14 : s < 0 ? 14 : x, y + 24 + 22 * cresce, 18, COR.neve, s > 0 ? 'right' : s < 0 ? 'left' : 'center');
+    }
+    const naBorda = (s, y, cor, txt, cresce) => seta(s > 0 ? tela.l - 32 : 32, y, s > 0 ? 0 : Math.PI, cor, txt, cresce);
+    const maisPerto = angs => angs.map(desvio).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    let recado = null;
+    function guiar(t) {
+      const meia = Math.atan(tela.l / 2 / foco), meio = tela.a / 2;
+      const perigo = bonecos.find(b => b.braco && !naTela(b));
+      if (perigo) {
+        const d = desvio(perigo.ang), s = Math.sign(d) || 1, onda = .5 + Math.sin(t / 80) * .5;
+        if (Math.abs(d) < meia) seta(tela.l / 2, 150, -Math.PI / 2, '#ff5266', 'Cuidado! Levante', 1.3 + onda * .2);
+        else {
+          const luz = g.createLinearGradient(s > 0 ? tela.l : 0, 0, s > 0 ? tela.l - 90 : 90, 0); luz.addColorStop(0, '#ff2a44d0'); luz.addColorStop(1, '#ff2a4400');
+          g.globalAlpha = .4 + onda * .6; g.fillStyle = luz; g.fillRect(s > 0 ? tela.l - 90 : 0, 0, 90, tela.a); g.globalAlpha = 1;
+          naBorda(s, meio, '#ff5266', 'Cuidado!', 1.5 + onda * .3);
+        }
+      }
+      let texto = '';
+      if (!bolas && !perto()) {
+        texto = 'Sem neve! Procure um montinho';
+        if (montesVirtuais() && !perigo) {
+          const d = maisPerto(MONTES);
+          if (Math.abs(d) > meia * .8) naBorda(Math.sign(d), meio, COR.gelo, 'Neve');
+          else { const p = ondeMonte(MONTES.find(m => desvio(m) === d)); if (!p || p.y > tela.a - 150) { texto = 'Aponte para baixo'; seta(tela.l / 2, tela.a - 216, Math.PI / 2, COR.gelo) } }
+        }
+      } else if (bolas && !perigo && comBonecos() && bonecos.length && !bonecos.some(naTela) && !(perto() && bolas < BOLAS)) {
+        const d = maisPerto(bonecos.map(b => b.ang));
+        if (Math.abs(d) > meia) naBorda(Math.sign(d), meio, COR.ouro, 'Vire'); else seta(tela.l / 2, 150, -Math.PI / 2, COR.ouro, 'Levante');
+      }
+      if (!ctx.rolando()) texto = '';
+      if (texto !== recado) { recado = texto; $('.gn-procure').hidden = !texto; $('.gn-procure span').textContent = texto }
     }
     const nevando = Array.from({ length: 22 }, () => ({ x: Math.random(), y: Math.random(), r: 1.5 + Math.random() * 2.5, v: .05 + Math.random() * .08 }));
 
@@ -554,7 +719,9 @@
       }
       foco = a * .85;
       if (geladoAte) { if (t >= geladoAte) descongelar(); else contarGelo() }
-      if (seguro && t - seguro.ini >= RECARGA) encher();
+      if (seguro && (!perto() || bolas === BOLAS)) seguro = null;
+      if (seguro && t - seguro.ini >= RECARGA) { seguro.ini = t; juntar() }
+      if (perto() !== (raiz.dataset.perto === '1')) atualizarHud();
       for (const el of [botao, recarregar]) el.style.setProperty('--p', seguro && seguro.el === el ? limitar((t - seguro.ini) / RECARGA * 100, 0, 100).toFixed(0) : 0);
       moverBonecos(t);
       const alvo = camera ? naMira() : null;
@@ -563,9 +730,10 @@
       const sacode = limitar(1 - (t - tremor) / 300, 0, 1); if (tremor && sacode) g.translate(Math.sin(t / 14) * 9 * sacode, Math.cos(t / 11) * 7 * sacode);
       if (!camera) cenario();
       g.fillStyle = '#ffffffc8'; for (const f of nevando) { f.y += f.v * dt; if (f.y > 1.02) { f.y = -.02; f.x = Math.random() } circulo((f.x + Math.sin(s + f.r * 9) * .015) * l, f.y * a, f.r) }
+      if (!congelado()) desenharMontes(t);
       if (comBonecos()) { [...bonecos].sort((p, q) => q.dist - p.dist).forEach(b => desenharBoneco(b, t)); desenharContra(t) }
       if (camera) desenharFolhas(t, alvo);
-      if (!congelado()) { desenharMira(t, alvo); setaParaBoneco() }
+      if (!congelado()) { desenharMira(t, alvo); guiar(t) }
 
       for (let i = voando.length - 1; i >= 0; i--) {
         const b = voando[i], k = (t - b.ini) / VOO; if (k >= 1) { voando.splice(i, 1); impacto(); continue }
@@ -580,12 +748,6 @@
         const f = flocos[i]; f.vida -= dt * 1.9; if (f.vida <= 0) { flocos.splice(i, 1); continue }
         f.vy += 420 * dt; f.x += f.vx * dt; f.y += f.vy * dt; g.globalAlpha = Math.min(1, f.vida * 2); g.fillStyle = '#fff'; circulo(f.x, f.y, f.r * (.4 + f.vida * .6));
       }
-      g.globalAlpha = 1;
-      for (let i = manchas.length - 1; i >= 0; i--) {
-        const m = manchas[i], id = (t - m.ini) / 1000; if (id > 1.9) { manchas.splice(i, 1); continue }
-        const y = m.y + m.desce * id * id, abre = Math.min(1, id * 12 + .3); g.globalAlpha = limitar((1.9 - id) / .9, 0, .95);
-        for (const [cor, d] of [['#c3dfec', 3], ['#fff', 0]]) { g.fillStyle = cor; circulo(m.x, y + d, m.r * abre); for (const p of m.pontas) circulo(m.x + p.x * abre, y + d + p.y * abre, p.r) }
-      }
       g.globalAlpha = 1; g.restore();
       if (t < escudoAte) { g.strokeStyle = '#9fdcf5'; g.lineWidth = 10; g.globalAlpha = .6 + Math.sin(t / 120) * .3; g.strokeRect(5, 5, l - 10, a - 10); g.globalAlpha = 1 }
       for (let i = textos.length - 1; i >= 0; i--) { const x = textos[i], k = (t - x.ini) / 1000; if (k > 1) { textos.splice(i, 1); continue } g.globalAlpha = limitar((1 - k) * 3, 0, 1); escrever(x.txt, x.x, x.y - k * 40, 28, x.cor); g.globalAlpha = 1 }
@@ -597,7 +759,7 @@
 
   Natal.registrar({
     id: 'guerra-de-neve', nome: 'Guerra de neve', resumo: 'Mata-mata com a câmera',
-    regras: ['Mire na folha do inimigo e jogue a bola.', 'Três acertos congelam. Chacoalhe o celular para recarregar.', 'Ande, não corra.'],
+    regras: ['Mire na folha do inimigo e jogue a bola.', 'Sem bolas? Chacoalhe o celular perto de um montinho.', 'Levou neve, congelou! Ande, não corra.'],
     duracao: 150, camera: true, movimento: true, folha: true, montar
   });
 }
