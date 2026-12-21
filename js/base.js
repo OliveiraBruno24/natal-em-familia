@@ -45,7 +45,7 @@ const Natal = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S) acordado() });
 
   /* ---------- estado e rede ---------- */
-  const novo = () => ({ fase: 'sala', jogo: null, semente: 1, rodada: 0, jogadores: [], pts: {}, estrelas: {}, vitorias: [0, 0], fimEm: 0, prontos: [], feitos: [] });
+  const novo = () => ({ fase: 'sala', jogo: null, semente: 1, rodada: 0, jogadores: [], pts: {}, estrelas: {}, vitorias: [0, 0], fimEm: 0, prontos: [], feitos: [], votos: {}, democracia: false });
   const eu = () => S && S.jogadores.find(j => j.uid === uid);
   const timeDe = n => (n + 1) % 2; // ímpar = 0 (Noel, vermelho); par = 1 (Duendes, verde)
   const jogoAtual = () => jogos.find(j => j.id === S.jogo);
@@ -75,6 +75,7 @@ const Natal = (() => {
       if (!j) { let n = 1; while (S.jogadores.some(x => x.n === n)) n++; if (n > 20) return; j = { uid: id, n }; S.jogadores.push(j) }
       j.nome = String(m.nome || 'Convidado').slice(0, 14); j.on = true; publicar();
     } else if (m.t === 'pts' && m.r === S.rodada && S.fase === 'jogo') { S.pts[id] = +m.v || 0; publicarLogo() }
+    else if (m.t === 'voto' && S.fase === 'sala' && jogos.some(j => j.id === m.j) && S.jogadores.some(j => j.uid === id)) { if (S.votos[id] === m.j) delete S.votos[id]; else S.votos[id] = m.j; publicarLogo() }
     else if (m.t === 'pronto' && !S.prontos.includes(id)) { S.prontos.push(id); publicarLogo() }
     else if (m.t === 'feito' && m.r === S.rodada && S.fase === 'jogo') { if (!S.feitos.includes(id)) S.feitos.push(id); if (todosAcabaram()) setTimeout(encerrar, 600); else publicarLogo() }
     else if (m.t === 'G') {
@@ -114,7 +115,7 @@ const Natal = (() => {
   }
 
   /* ---------- comandos do dono ---------- */
-  function escolher(id) { Object.assign(S, { fase: 'preparo', jogo: id, prontos: [], feitos: [], pts: {}, semente: Math.random() * 1e9 | 0, rodada: S.rodada + 1, fimEm: 0 }); publicar() }
+  function escolher(id) { Object.assign(S, { fase: 'preparo', jogo: id, prontos: [], feitos: [], votos: {}, pts: {}, semente: Math.random() * 1e9 | 0, rodada: S.rodada + 1, fimEm: 0 }); publicar() }
   function comecar() { S.fase = 'jogo'; S.fimEm = Date.now() + 3500 + jogoAtual().duracao * 1000; S.feitos = []; publicar(); clearTimeout(comecar.t); const r = S.rodada; comecar.t = setTimeout(() => S && S.rodada === r && encerrar(), S.fimEm - Date.now() + 700) }
   function mediaTimes() { return [0, 1].map(t => { const g = S.jogadores.filter(j => timeDe(j.n) === t && (j.on || S.pts[j.uid])); return g.length ? g.reduce((a, j) => a + (S.pts[j.uid] || 0), 0) / g.length : 0 }) }
   const ordem = o => [...S.jogadores].sort((a, b) => (o[b.uid] || 0) - (o[a.uid] || 0));
@@ -123,11 +124,17 @@ const Natal = (() => {
     ordem(S.pts).slice(0, 3).forEach((j, i) => { if (S.pts[j.uid] > 0) S.estrelas[j.uid] = (S.estrelas[j.uid] || 0) + 3 - i });
     const [a, b] = mediaTimes(); if (a !== b) S.vitorias[a > b ? 0 : 1]++; publicar();
   }
+  const contarVotos = () => { const c = {}; S.jogadores.forEach(j => { const v = j.on && S.votos[j.uid]; if (v) c[v] = (c[v] || 0) + 1 }); return c };
+  function maisVotados() { const c = contarVotos(), m = Math.max(0, ...Object.values(c)); return m ? Object.keys(c).filter(k => c[k] === m) : [] }
   function voltarSala() { S.fase = 'sala'; S.jogo = null; publicar() }
 
   /* ---------- telas ---------- */
+  let dedo = false, pendente = false; // não redesenha a sala no meio de um toque, senão o toque se perde
+  document.addEventListener('pointerdown', () => { dedo = true }, true);
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => setTimeout(() => { dedo = false; if (pendente) { pendente = false; aplicar() } }, 60), true);
   function aplicar() {
     if (!S) return;
+    if (dedo && !tv && S.fase === 'sala' && $('.jogos')) { pendente = true; return }
     if (S.fase === 'jogo') { if (!ativo || ativo.rodada !== S.rodada) rodar(); else topo(); return }
     if (ativo) pararJogo();
     ({ sala: vSala, preparo: vPreparo, fim: vFim })[S.fase]();
@@ -151,12 +158,15 @@ const Natal = (() => {
     if (tv) return vTV();
     const link = location.origin + location.pathname + '#' + codigo; let qr = '';
     if (dono && !solo) qr = qrDe(link);
-    const e = Object.values(S.estrelas).some(Boolean);
+    const e = Object.values(S.estrelas).some(Boolean), votos = contarVotos(), lideres = maisVotados(), total = Object.values(votos).reduce((a, b) => a + b, 0), ligados = S.jogadores.filter(j => j.on).length;
     manter(() => { tela(`<div class="pag">${solo ? '<h2>Treino</h2>' : `<div style="text-align:center"><p>Código da sala</p><div class="num cod">${esc(codigo)}</div></div>${qr}${dono ? '<p style="text-align:center">Aponte a câmera para entrar</p>' : ''}<h3>${S.jogadores.length} na sala</h3>${gente()}`}
       ${e ? `<div class="times"><div><span class="num">${S.vitorias[0]}</span>Time Noel</div><div class="t1"><span class="num">${S.vitorias[1]}</span>Time Duendes</div></div>` : ''}
-      ${dono ? `<h2>Escolha o jogo</h2><div class="jogos">${jogos.map(j => `<button data-j="${j.id}">${esc(j.nome)}<small>${esc(j.resumo)}</small></button>`).join('')}</div>` : '<p>Quem criou a sala escolhe o próximo jogo.</p>'}
+      ${solo ? '<h2>Escolha o jogo</h2>' : dono ? `<button class="leve" id="demo" role="switch" aria-checked="${S.democracia}">Democracia: <b>${S.democracia ? 'ligada' : 'desligada'}</b></button><h2>${S.democracia ? 'Vote no próximo jogo' : 'Escolha o jogo'}</h2><p>${S.democracia ? 'Vale o mais votado.' : 'Você decide. Os votos são só sugestão.'}</p>${S.democracia ? `<button class="ouro" id="urna" ${total ? '' : 'disabled'}>Jogar o mais votado (${total} de ${ligados} votaram)</button>` : ''}` : `<h2>Vote no próximo jogo</h2><p>${S.democracia ? 'Democracia ligada: vale o mais votado.' : 'O dono da sala decide, mas vê seu voto.'}</p>`}
+      <div class="jogos">${jogos.map(j => `<button data-j="${j.id}" class="${lideres.includes(j.id) ? 'lider' : ''} ${S.votos[uid] === j.id ? 'meu' : ''}">${votos[j.id] ? `<span class="voto num">${votos[j.id]}</span>` : ''}${esc(j.nome)}<small>${S.votos[uid] === j.id ? 'Seu voto' : esc(j.resumo)}</small></button>`).join('')}</div>
       ${e ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : ''}${solo ? '<button class="leve" id="sair">Voltar ao início</button>' : ''}</div>`) });
-    document.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { ligarSom(); escolher(b.dataset.j) });
+    document.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { ligarSom(); if (solo || (dono && !S.democracia)) return escolher(b.dataset.j); som('toque'); mandar({ t: 'voto', j: b.dataset.j }) });
+    if ($('#demo')) $('#demo').onclick = () => { S.democracia = !S.democracia; publicar() };
+    if ($('#urna')) $('#urna').onclick = () => { ligarSom(); const l = maisVotados(); if (!l.length) return; if (l.length > 1) aviso('Empate! Sorteado entre ' + l.length + ' jogos.'); escolher(l[Math.random() * l.length | 0]) };
     if ($('#sair')) $('#sair').onclick = () => { S = null; solo = dono = false; inicio() };
   }
   const rank = o => '<ol class="rank">' + ordem(o).map((j, i) => `<li class="t${timeDe(j.n)} ${j.uid === uid ? 'eu' : ''}"><span class="num">${i + 1}</span>${esc(j.nome)}<b>${o[j.uid] || 0}</b></li>`).join('') + '</ol>';
@@ -178,7 +188,8 @@ const Natal = (() => {
   function vTV() { // telão: espera, preparo e resultado
     const g = S.jogo && jogoAtual(), m = mediaTimes(), fim = S.fase === 'fim';
     if (fim && vTV.r !== S.rodada) { vTV.r = S.rodada; som('vitoria') }
-    tela(`<div class="tv"><div><h1>${g ? esc(g.nome) : 'Natal em família'}</h1>${fim ? `<h2>${m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!'}</h2>` : g ? `<ol>${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol><p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>` : '<p>Aponte a câmera do celular para entrar</p>'}${fim ? '' : qrDe(location.origin + location.pathname + '#' + codigo)}<div class="num cod">${esc(codigo)}</div></div><div>${fim ? rank(S.pts) : Object.values(S.estrelas).some(Boolean) ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : `<h2>${S.jogadores.length} na sala</h2>${gente()}`}</div></div>`);
+    const votos = contarVotos(), urna = !g && Object.keys(votos).length ? `<h2>Votação</h2><ol class="rank">${jogos.filter(j => votos[j.id]).sort((a, b) => votos[b.id] - votos[a.id]).slice(0, 6).map(j => `<li>${esc(j.nome)}<b>${votos[j.id]}</b></li>`).join('')}</ol>` : '';
+    tela(`<div class="tv"><div><h1>${g ? esc(g.nome) : 'Natal em família'}</h1>${fim ? `<h2>${m[0] === m[1] ? 'Empate!' : m[0] > m[1] ? 'Time Noel venceu!' : 'Time Duendes venceu!'}</h2>` : g ? `<ol>${g.regras.map(r => `<li>${esc(r)}</li>`).join('')}</ol><p>${S.prontos.length} de ${S.jogadores.filter(j => j.on).length} prontos</p>` : '<p>Aponte a câmera do celular para entrar</p>'}${fim ? '' : qrDe(location.origin + location.pathname + '#' + codigo)}<div class="num cod">${esc(codigo)}</div></div><div>${fim ? rank(S.pts) : urna ? urna : Object.values(S.estrelas).some(Boolean) ? '<h2>Estrelas da noite</h2>' + rank(S.estrelas) : `<h2>${S.jogadores.length} na sala</h2>${gente()}`}</div></div>`);
   }
   function placarTV(ctx) { // telão padrão dos jogos sem tela própria
     const d = document.createElement('div'); d.className = 'tv'; ctx.palco.append(d);
