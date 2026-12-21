@@ -14,6 +14,14 @@
     bota: { nome: 'Bota velha', pontos: -15, de: .2, ate: .95, dura: [9, 13], meia: 17, alt: 17, chance: 13, objeto: true, lixo: true },
     lata: { nome: 'Lata velha', pontos: -10, de: .1, ate: .7, dura: [9, 13], meia: 13, alt: 15, chance: 6, objeto: true, lixo: true }
   };
+  // Tensão da linha, regra única: a zona em que o marcador está decide desenho, mensagem, cor e vibração.
+  const ZONAS = [
+    { estado: 'puxe', nome: 'Puxe', dica: 'toque rápido ou gire', de: 0, ate: .36, cor: '#4fd08b' },
+    { estado: 'cuidado', nome: 'Cuidado', dica: 'mais devagar', de: .36, ate: .7, cor: '#ffc94d' },
+    { estado: 'solte', nome: 'Solte!', dica: 'pare até baixar', de: .7, ate: 1, cor: '#ff5a50' }
+  ];
+  const zonaTensao = v => ZONAS.find(z => v < z.ate) || ZONAS[2];
+  const FIM_DA_BARRA = .93, AGUENTA = .7; // a linha só arrebenta depois de 0,7 s no fim da barra
   const zonaDe = p => p < .34 ? 1 : p < .67 ? 2 : 3;
   const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -95,7 +103,7 @@
   function medidas(l, a) {
     const gelo = Math.round(limitar(a * .235, 132, 185)), agua = gelo + 24, chao = a - 44;
     return { l, a, gelo, agua, chao, topoAnzol: agua + 26, fundoAnzol: chao - 14, furo: l * .37, meioFuro: 31, pescador: l * .8, balde: l * .12,
-      carretel: { x: l * .755, y: a - 92, r: 58 } };
+      carretel: { x: l * .755, y: a - 130, r: 58 } };
   }
   function pinheiro(g, x, y, h) {
     forma(g, '#4a2a1d', () => g.rect(x - h * .05, y - h * .12, h * .1, h * .14));
@@ -169,7 +177,7 @@
     // vara e braço
     const mao = { x: x - 27, y: y - (animo === 'festa' ? 58 : 46) };
     g.restore();
-    const treme = puxando && tensao > .7 ? Math.sin(t * 70) * 1.5 : 0;
+    const treme = puxando && zonaTensao(tensao) === ZONAS[2] ? Math.sin(t * 70) * 1.5 : 0;
     traco(g, '#6b371c', 5, () => { g.moveTo(mao.x + 20, mao.y + 9); g.lineTo(mao.x - 14, mao.y - 7); });
     traco(g, '#c98a45', 3, () => { g.moveTo(mao.x - 10, mao.y - 5); g.quadraticCurveTo((mao.x + ponta.x) / 2, ponta.y - 16 - tensao * 12, ponta.x, ponta.y + treme); });
     traco(g, '#178259', 13, () => { g.moveTo(x + 3, y - 58); g.quadraticCurveTo(x - 8, y - 38, mao.x + 5, mao.y); }); bola(g, COR.ouro, mao.x, mao.y, 7.5);
@@ -201,7 +209,7 @@
 
   Natal.registrar({
     id: 'pescaria', nome: 'Pescaria no gelo', resumo: 'Fisgue peixes no lago',
-    regras: ['Arraste o dedo para descer o anzol.', 'Fisgou? Toque rápido ou gire a manivela.', 'Peixe bravo: pare! Senão a linha arrebenta.'],
+    regras: ['Arraste o dedo para descer o anzol.', 'Fisgou? Toque rápido ou gire a manivela.', 'Barra no vermelho? Solte até baixar!'],
     duracao: 90,
     montar(ctx) {
       const v = ctx.tela(), g = v.g, calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -216,10 +224,10 @@
       const bolhas = Array.from({ length: 14 }, (_, i) => ({ x: (i * .618) % 1, y: (i * .37) % 1, r: 1.5 + i % 4, v: .04 + i % 5 * .012 }));
       const flocos = Array.from({ length: 22 }, (_, i) => ({ x: (i * .618) % 1, y: (i * .29) % 1, r: 1.2 + i % 3 * .7, v: .1 + i % 4 * .03 }));
       const particulas = [], textos = [], voos = [], soltos = [], guardados = [];
-      const dedos = new Map(); // pointerId -> último ângulo em volta da manivela
+      const dedos = new Map(); // pointerId -> { y, ang }: última altura e último ângulo em volta da manivela
       const anzol = { prof: .12, alvo: .12 };
       let estado = 'pesca';    // pesca | briga | lixo | espera
-      let briga = null, espera = 0, animo = 'normal', animoAte = 0, mexeu = false, brigas = 0, manivela = 0, giroSom = 0;
+      let briga = null, espera = 0, animo = 'normal', animoAte = 0, mexeu = false, andou = 0, brigas = 0, manivela = 0, giroSom = 0;
       let relogio = 0, faixa = null, ultimoAviso = -99, avisoPendente = null, tremor = 0;
       const mudar = e => { estado = e; marcar(e); }, marcar = e => { if (v.c.dataset.estado !== e) v.c.dataset.estado = e; };
       marcar('pesca');
@@ -245,16 +253,16 @@
           briga = { tipo: p.tipo }; mudar('lixo'); ctx.somar(d.pontos); ctx.som('erro'); ctx.vibrar([40, 40, 40]); reagir('triste', 1.4);
           texto(d.nome + ' −' + -d.pontos, v.l / 2, y - 34, '#ffd0c8', 24); return;
         }
-        briga = { tipo: p.tipo, zona: zonaDe(p.prof), tensao: .25, parado: 0, bravo: false, relogio: 1 + Math.random() * .6, desde: 0 };
+        briga = { tipo: p.tipo, zona: zonaDe(p.prof), tensao: .12, noFim: 0, parado: 0, bravo: false, relogio: 1 + Math.random() * .6 };
         brigas++; mudar('briga'); marcar('puxe'); ctx.som('agua'); ctx.vibrar(d.raro ? [90, 40, 90] : 90);
-        texto(d.raro ? d.nome + '!' : 'Fisgou!', v.l / 2, Math.min(y - 40, M.carretel.y - M.carretel.r - 106), d.raro ? COR.ouro : COR.neve, 28); dedos.clear();
+        texto(d.raro ? d.nome + '!' : 'Fisgou!', v.l / 2, Math.min(y - 40, M.carretel.y - M.carretel.r - 132), d.raro ? COR.ouro : COR.neve, 28); for (const d of dedos.values()) d.ang = null;
       }
       function puxar(forca) { // forca 1 = um toque
-        if (estado !== 'briga') return; const d = TIPOS[briga.tipo], valendo = briga.bravo && briga.desde > .38; // folga para reagir
-        briga.parado = 0; briga.tensao += forca * (valendo ? .2 : .1);
-        anzol.prof -= forca * (briga.bravo ? .012 : .055) / d.peso;
+        if (estado !== 'briga') return; const d = TIPOS[briga.tipo];
+        briga.parado = 0; briga.tensao = Math.min(1, briga.tensao + forca * (briga.bravo ? .18 : .115)); // peixe bravo estica mais a linha
+        anzol.prof -= forca * (briga.bravo ? .033 : .046) / d.peso;
         manivela += forca * 1.1; giroSom += forca; if (giroSom >= 1) { giroSom = 0; ctx.som('madeira'); }
-        if (briga.tensao >= 1) perder('A linha arrebentou!', true); else if (anzol.prof <= -.06) pegar();
+        if (anzol.prof <= -.06) pegar();
       }
       function perder(msg, forte) {
         soltos.push({ tipo: briga.tipo, x: M.furo, y: yDe(anzol.prof), v: 190, vida: 2.5 });
@@ -268,7 +276,7 @@
         texto('+' + ganho, M.furo, M.agua + 36, COR.ouro, 42); if (zona > 1) texto(d.pontos + ' x' + zona, M.furo, M.agua + 70, COR.neve, 20);
         if (d.raro) avisarTodos(tipo); recomecar(.45);
       }
-      function recomecar(s) { briga = null; espera = s; anzol.prof = 0; anzol.alvo = Math.min(anzol.alvo, .12); dedos.clear(); mudar('espera'); }
+      function recomecar(s) { briga = null; espera = s; anzol.prof = 0; anzol.alvo = Math.min(anzol.alvo, .12); mudar('espera'); }
 
       /* ---------- aviso de peixe raro: no máximo um envio a cada 4 s ---------- */
       function avisarTodos(tipo) { avisoPendente = tipo; mostrarFaixa('Você pegou', TIPOS[tipo].raro + '!'); }
@@ -281,20 +289,22 @@
       /* ---------- toque ---------- */
       const ponto = e => { const r = v.c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
       const angulo = p => { const c = M.carretel, dx = p.x - c.x, dy = p.y - c.y, r = Math.hypot(dx, dy); return r > 14 && r < 150 ? Math.atan2(dy, dx) : null; };
-      // o anzol fica um pouco acima do dedo, para a mão não tapar
-      const mirar = p => { anzol.alvo = limitar((p.y - 34 - M.topoAnzol) / (M.fundoAnzol - M.topoAnzol), 0, 1); mexeu = true; };
+      // Arrasto relativo: vale o quanto o dedo andou, não onde ele está. Assim basta um movimento curto no meio da tela,
+      // longe das bordas em que o celular entende o gesto como "minimizar".
+      const GANHO = 1.8;
       ctx.evento(ctx.palco, 'pointerdown', e => {
-        if (!ctx.rolando() || !M || estado === 'espera') return; const p = ponto(e); // na espera sobram toques da puxada
-        if (estado === 'briga') { dedos.set(e.pointerId, angulo(p)); puxar(1); } else { dedos.set(e.pointerId, null); mirar(p); }
+        if (!ctx.rolando() || !M) return; const p = ponto(e); dedos.set(e.pointerId, { y: p.y, ang: angulo(p) });
+        if (estado === 'briga') puxar(1);
       });
       ctx.evento(ctx.palco, 'pointermove', e => {
-        if (!ctx.rolando() || !M || estado === 'espera' || (e.pointerType === 'mouse' && !e.buttons)) return; const p = ponto(e);
-        if (estado !== 'briga') return mirar(p);
-        const antes = dedos.get(e.pointerId), agora = angulo(p); dedos.set(e.pointerId, agora);
-        if (antes == null || agora == null) return;
+        const dedo = dedos.get(e.pointerId); if (!dedo || !ctx.rolando() || !M) return;
+        const p = ponto(e), dy = p.y - dedo.y, antes = dedo.ang, agora = angulo(p); dedo.y = p.y; dedo.ang = agora;
+        if (estado === 'pesca') { anzol.alvo = limitar(anzol.alvo + dy * GANHO / (M.fundoAnzol - M.topoAnzol), 0, 1); andou += Math.abs(dy); if (andou > 12) mexeu = true; return; }
+        if (estado !== 'briga' || antes == null || agora == null) return;
         let d = agora - antes; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU;
         if (Math.abs(d) < 1.6) puxar(Math.abs(d) / TAU * 3.2); // uma volta vale uns 3 toques
       });
+      // soltar ou perder o dedo (gesto do sistema) deixa o anzol onde estava
       for (const fim of ['pointerup', 'pointercancel']) ctx.evento(window, fim, e => dedos.delete(e.pointerId));
 
       /* ---------- simulação ---------- */
@@ -303,19 +313,21 @@
         if (estado === 'pesca') {
           const falta = anzol.alvo - anzol.prof; anzol.prof += limitar(falta * Math.min(1, dt * 14), -1.7 * dt, 1.7 * dt);
           const y = yDe(anzol.prof), k = escala();
-          for (const p of roteiro) {
+          if (mexeu) for (const p of roteiro) { // nada morde antes do primeiro arrasto
             if (p.fora || T < p.inicio || T > p.inicio + p.dura) continue; const d = TIPOS[p.tipo], o = posicao(p, T);
             if (Math.abs(o.x - M.furo) < d.meia * k * .8 && Math.abs(o.y - y) < d.alt * k) { fisgar(p); break; }
           }
         } else if (estado === 'briga') {
-          const b = briga, d = TIPOS[b.tipo]; b.relogio -= dt; b.desde += dt; if (!b.bravo) b.parado += dt; // esperar a arrancada passar não conta como parado
+          const b = briga, d = TIPOS[b.tipo]; b.relogio -= dt; if (zonaTensao(b.tensao) === ZONAS[0]) b.parado += dt; // soltar para baixar a tensão não conta como parado
           if (b.relogio <= 0) {
-            b.bravo = !b.bravo; b.desde = 0; b.relogio = b.bravo ? .95 : (1.3 + Math.random() * .9) / d.peso;
-            marcar(b.bravo ? 'espere' : 'puxe'); if (b.bravo) { ctx.vibrar(35); espirrar(M.furo, yDe(anzol.prof), 6, '#d6f4fa', 110);}
+            b.bravo = !b.bravo; b.relogio = b.bravo ? .95 : (1.3 + Math.random() * .9) / d.peso;
+            if (b.bravo) espirrar(M.furo, yDe(anzol.prof), 8, '#d6f4fa', 120);
           }
-          b.tensao = Math.max(0, b.tensao - dt * (b.bravo ? .3 : .52));
+          b.tensao = Math.max(0, b.tensao - dt * (b.bravo ? .32 : .45));
+          b.noFim = Math.max(0, b.noFim + (b.tensao >= FIM_DA_BARRA ? dt : -dt));
+          const z = zonaTensao(b.tensao); if (z === ZONAS[2] && b.zonaAntes !== z) { ctx.vibrar(70); ctx.som('bipe'); } b.zonaAntes = z; marcar(z.estado);
           anzol.prof = Math.min(1, anzol.prof + dt * (b.bravo ? .04 : .02) * d.peso);
-          if (b.parado > 3) perder('Escapou!', false);
+          if (b.noFim >= AGUENTA) perder('A linha arrebentou!', true); else if (b.parado > 3) perder('Escapou!', false);
         } else if (estado === 'lixo') {
           anzol.prof -= dt * 1.5; if (anzol.prof <= -.06) { voos.push({ tipo: briga.tipo, f: 0, fora: true }); espirrar(M.furo, M.gelo, 10, '#d6f4fa', 170); recomecar(.1); }
         } else if ((espera -= dt) <= 0) mudar('pesca');
@@ -326,10 +338,10 @@
         const d = TIPOS[tipo]; g.save(); g.translate(x, y); g.rotate(giro); g.scale(k * (virado && !d.objeto ? -1 : 1), k); DESENHO[tipo](g, Math.sin(relogio * 11 + x * .02) * 3.5, relogio); g.restore();
       }
       function desenharLinha() {
-        const ponta = pontaDaVara(M, estado === 'briga'), y = yDe(anzol.prof), tensa = briga && briga.tensao || 0;
+        const ponta = pontaDaVara(M, estado === 'briga'), y = yDe(anzol.prof), tensa = briga && briga.tensao || 0, vermelha = zonaTensao(tensa) === ZONAS[2];
         if (estado === 'espera') return;
         const solta = estado === 'briga' ? Math.sin(relogio * 60) * tensa * 2.5 : Math.sin(relogio * 2) * 5;
-        traco(g, tensa > .7 ? '#ff7a6b' : '#f4fbff', tensa > .7 ? 2.6 : 1.8, () => { g.moveTo(ponta.x, ponta.y); g.quadraticCurveTo(M.furo + solta, (ponta.y + y) / 2, M.furo, y - 12); });
+        traco(g, vermelha ? ZONAS[2].cor : '#f4fbff', vermelha ? 2.6 : 1.8, () => { g.moveTo(ponta.x, ponta.y); g.quadraticCurveTo(M.furo + solta, (ponta.y + y) / 2, M.furo, y - 12); });
         if (estado === 'pesca') {
           bola(g, '#ffffff2e', M.furo, y, 21); traco(g, '#eaf6fa', 3.6, () => { g.moveTo(M.furo, y - 12); g.lineTo(M.furo, y + 4); g.arc(M.furo - 6, y + 4, 6, 0, Math.PI * .95); });
           bola(g, COR.vermelho, M.furo, y - 13, 5); bola(g, '#ff9a96', M.furo - 1.5, y - 14.5, 1.6);
@@ -340,27 +352,34 @@
         }
       }
       function desenharBriga() {
-        const b = briga, c = M.carretel, lb = 176, x = limitar(c.x - lb / 2, 8, v.l - lb - 8), y = c.y - c.r - 42, meio = x + lb / 2;
-        const primeiro = brigas <= 2, msg = b.bravo ? 'Espere!' : primeiro ? 'Toque ou gire!' : 'Puxe!';
-        forma(g, '#061a33d9', () => caixa(g, x - 2, y - 44, lb + 4, 72, 16));
-        escrever(g, msg, meio, y - 21, primeiro && !b.bravo ? 22 : 25, b.bravo ? '#ff9385' : COR.ouro);
-        // barra de tensão
-        forma(g, '#0008', () => caixa(g, x + 8, y - 3, lb - 16, 22, 11));
-        const w = (lb - 22) * Math.min(1, b.tensao); if (w > 3) forma(g, b.tensao > .7 ? '#ff4b45' : b.tensao > .45 ? COR.ouro : '#4fd08b', () => caixa(g, x + 11, y, Math.max(16, w), 16, 8));
-        forma(g, '#ffffffb0', () => g.rect(x + 11 + (lb - 22) * .7, y - 1, 2.5, 18)); g.font = '14px ' + FONTE; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = '#061a33'; g.strokeText('tensão', meio, y + 8.5); g.fillStyle = '#fff'; g.fillText('tensão', meio, y + 8.5);
+        const b = briga, c = M.carretel, z = zonaTensao(b.tensao), barra = 184, x = limitar(c.x - barra / 2, 14, v.l - barra - 14), y = c.y - c.r - 44, meio = x + barra / 2;
+        const ensina = brigas <= 2, topo = y - (ensina ? 62 : 46), treme = z === ZONAS[2] && !calmo ? Math.sin(relogio * 60) * 2 : 0;
+        forma(g, '#061a33e6', () => caixa(g, x - 8, topo, barra + 16, y + 34 - topo, 16));
+        escrever(g, z.nome, meio + treme, topo + 21, 27, z.cor); if (ensina) escrever(g, z.dica, meio, y - 17, 14, COR.neve);
+        // as três zonas, com a atual acesa; o marcador usa o mesmo valor que decide a zona
+        for (const q of ZONAS) {
+          const qx = x + barra * q.de, ql = barra * (q.ate - q.de);
+          g.globalAlpha = q === z ? 1 : .42; g.fillStyle = q.cor; g.fillRect(qx, y, ql, 24); g.globalAlpha = 1;
+          escrever(g, q.nome, qx + ql / 2, y + 12.5, 13, q === z ? COR.tinta : '#fff');
+        }
+        g.fillStyle = COR.neve; g.fillRect(x + barra * b.tensao - 2, y - 5, 4, 34);
+        if (b.noFim > 0) forma(g, COR.neve, () => g.rect(x, y + 27, barra * Math.min(1, b.noFim / AGUENTA), 3)); // quanto a linha já sofreu
         // manivela
-        const pulsa = b.bravo || calmo ? 0 : Math.abs(Math.sin(relogio * 8)) * 3;
-        bola(g, '#061a33d9', c.x, c.y, c.r + 6); bola(g, b.bravo ? '#8a3b3f' : '#a8683a', c.x, c.y, c.r - 2); bola(g, b.bravo ? '#a9565a' : '#cf9152', c.x - 2, c.y - 3, c.r - 9);
+        const pulsa = z !== ZONAS[0] || calmo ? 0 : Math.abs(Math.sin(relogio * 8)) * 3, parar = z === ZONAS[2];
+        bola(g, '#061a33d9', c.x, c.y, c.r + 6); bola(g, parar ? '#8a3b3f' : '#a8683a', c.x, c.y, c.r - 2); bola(g, parar ? '#a9565a' : '#cf9152', c.x - 2, c.y - 3, c.r - 9);
         g.save(); g.translate(c.x, c.y); g.rotate(manivela);
         for (let i = 0; i < 5; i++) { g.rotate(TAU / 5); bola(g, '#5a2c17', 0, -31, 7); }
         traco(g, '#e8eef0', 13, () => { g.moveTo(0, 0); g.lineTo(0, -40); }); bola(g, '#8a95a0', 0, 0, 11); bola(g, '#dfe6e6', -1, -2, 6);
         bola(g, COR.escuro, 0, -41, 15 + pulsa); bola(g, COR.vermelho, 0, -42, 12.5 + pulsa); g.restore();
       }
-      function desenharDica() { // mão que sobe e desce até a pessoa arrastar
-        const y = yDe(.35 + Math.sin(relogio * 2.4) * .2), x = v.l * .72;
-        forma(g, '#061a33d9', () => caixa(g, v.l / 2 - 142, yDe(.7) - 21, 284, 42, 15)); escrever(g, 'Arraste para mover o anzol', v.l / 2, yDe(.7) + 1, 20, COR.neve);
-        traco(g, '#fff8efaa', 4, () => { const a = yDe(.08), b = yDe(.62); g.moveTo(x - 8, a + 10); g.lineTo(x, a); g.lineTo(x + 8, a + 10); g.moveTo(x, a); g.lineTo(x, b); g.moveTo(x - 8, b - 10); g.lineTo(x, b); g.lineTo(x + 8, b - 10); });
-        bola(g, '#ffffff44', x, y, 25); forma(g, COR.neve, () => { caixa(g, x - 7, y - 6, 14, 36, 7); }); forma(g, COR.neve, () => caixa(g, x - 14, y + 16, 34, 30, 11)); forma(g, COR.vermelho, () => caixa(g, x - 12, y + 42, 30, 13, 4));
+      function desenharDica() { // polegar no meio da tela: um movimento curto já basta
+        const x = v.l * .64, meio = M.a * .56, y = meio + Math.sin(relogio * 2.4) * 42;
+        traco(g, '#fff8efcc', 4, () => { const a = meio - 78, b = meio + 78, s = x - 36; g.moveTo(s - 8, a + 10); g.lineTo(s, a); g.lineTo(s + 8, a + 10); g.moveTo(s, a); g.lineTo(s, b); g.moveTo(s - 8, b - 10); g.lineTo(s, b); g.lineTo(s + 8, b - 10); });
+        bola(g, '#ffffff40', x, y, 27);
+        g.save(); g.translate(x, y); g.rotate(-.5); // polegar vindo da direita
+        forma(g, COR.verde, () => caixa(g, -17, 62, 40, 20, 6)); forma(g, COR.neve, () => caixa(g, -19, 54, 44, 13, 6));
+        forma(g, '#f0b48d', () => caixa(g, -12, -14, 25, 72, 12)); forma(g, '#ffd9bd', () => caixa(g, -7, -10, 15, 18, 7)); g.restore();
+        const yt = meio + 112; forma(g, '#061a33e6', () => caixa(g, v.l / 2 - 142, yt - 21, 284, 42, 15)); escrever(g, 'Arraste para mover o anzol', v.l / 2, yt + 1, 20, COR.neve);
       }
       function desenharFaixa() {
         if (!faixa || relogio > faixa.ate) return; const entra = Math.min(1, (relogio - faixa.desde) * 6, (faixa.ate - relogio) * 5);
@@ -398,7 +417,7 @@
         }
         for (let i = particulas.length; i--;) { const p = particulas[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; if ((p.vida -= dt) <= 0) particulas.splice(i, 1); else if (p.estrelas) estrela(g, p.x, p.y, p.r * 1.8, p.cor); else bola(g, p.cor, p.x, p.y, p.r * Math.min(1, p.vida * 3)); }
         if (estado === 'briga') desenharBriga();
-        if (!mexeu && ctx.rolando()) desenharDica();
+        if (!mexeu && estado === 'pesca' && ctx.rolando()) desenharDica();
         for (let i = textos.length; i--;) {
           const o = textos[i]; if ((o.vida -= dt) <= 0) { textos.splice(i, 1); continue; }
           const sobe = (1.5 - o.vida) * 22, tam = o.tam * Math.min(1, .5 + (1.5 - o.vida) * 5); g.globalAlpha = Math.min(1, o.vida * 3); g.font = tam + 'px ' + FONTE; g.textAlign = 'center'; g.textBaseline = 'middle';
