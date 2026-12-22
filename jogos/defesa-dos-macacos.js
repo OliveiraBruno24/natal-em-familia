@@ -1,10 +1,10 @@
-/* Macacos x balões: defesa cooperativa. Cada pessoa é um macaco e só ataca quando toca na tela.
+/* Macacos x balões: defesa cooperativa. Cada macaco tem um galho e bate no balão que passa pela marca dele: vale o tempo do toque.
    Partes: 1 mapa · 2 macacos · 3 ondas · 4 desenho · 5 partida (rede e regras) · 6 celular · 7 telão */
 {
   const TAU = Math.PI * 2, LARG = 300, ALT = 400;          // mapa em unidades, 3:4 em todas as telas
   const TINTA = '#33110f', NEVE = '#fff8ef', OURO = '#ffc94d', VERMELHO = '#d63345', VERDE = '#1c9266';
   const TIMES = ['#b3192a', '#12694a'];
-  const VIDAS = 20, ESCOLHA = 20, PAUSA = 6, PONTO_CAMADA = 6, BONUS_ONDA = 20;
+  const VIDAS = 20, ESCOLHA = 20, PAUSA = 6, PONTO_CAMADA = 6, PONTO_MOSCA = 4, BONUS_ONDA = 20;
   const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const sorteio = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
@@ -33,33 +33,39 @@
     const nx = (a.y - b.y) / 2, ny = (b.x - a.x) / 2;
     return { x: a.x + (b.x - a.x) * u + nx * lado, y: a.y + (b.y - a.y) * u + ny * lado };
   }
+  const GALHO = 47, JANELA = 32;                           // comprimento do braço com o galho; meia largura da marca no caminho
+  function marcasDe(p) {                                   // trechos do caminho mais próximos deste ponto (até 2)
+    const z = []; trilha.map((q, i) => [dist(p, q), i * 2]).filter(o => o[0] <= GALHO && o[1] > 40 && o[1] < FIM - 40).sort((a, b) => a[0] - b[0]).forEach(o => { if (z.length < 2 && z.every(d => Math.abs(d - o[1]) > 110)) z.push(o[1]) }); return z;
+  }
   const LUGARES = [];                                      // pontos fora do caminho, com espaço entre eles
   for (let y = 21; y <= 374; y += 4) for (let x = 26; x <= 274; x += 4) {
     const p = { x, y };
     if (dist(p, ARVORE) < 58 || LUGARES.some(q => dist(p, q) < 41) || trilha.some(q => dist(p, q) < 31)) continue;
-    LUGARES.push(p);
+    const z = marcasDe(p); if (z.length) LUGARES.push({ ...p, z });
   }
 
   /* ==================== 2. MACACOS ==================== */
-  // alcance, raio e distâncias em unidades do mapa; recarga e voo em segundos
+  // recarga em segundos; mosca: meia largura do centro da marca; extra: dano a mais na mosca; max: balões por golpe
+  const PADRAO = { recarga: .5, dano: 1, max: 1, mosca: 12, extra: 1 };
   const MACACOS = [
-    { nome: 'Vovó Banana', frase: 'Vem cá, menino!', ataque: 'Chinelo: longe e forte', alcance: 235, recarga: 1.1, voo: .4, dano: 3, raio: 16, max: 1, esp: 'Chuva de chinelo', grito: 'Eu avisei!', custo: 12 },
-    { nome: 'Tio do Pavê', frase: 'É pavê ou pacumê?', ataque: 'Piada: deixa todos tontos', alcance: 115, recarga: 1.2, voo: .3, dano: 1, raio: 34, max: 8, lento: 2.6, esp: 'Piada comprida', grito: 'Essa é ótima, ó!', custo: 14 },
-    { nome: 'Primo Turbo', frase: 'Já fui e já voltei!', ataque: 'Pipoca: rápida e fraca', alcance: 120, recarga: .3, voo: .16, dano: 1, raio: 11, max: 1, esp: 'Modo turbo', grito: 'Nem respirei!', custo: 18 },
-    { nome: 'Tia do Zap', frase: 'Repassem, é urgente!', ataque: 'Corrente: pula entre balões', alcance: 128, recarga: .85, voo: .14, dano: 1, raio: 18, max: 3, esp: 'Corrente da família', grito: 'Bom dia, grupo!', custo: 16 },
-    { nome: 'Bebê Trovão', frase: 'BUÁÁÁÁ!', ataque: 'Chocalho: empurra para trás', alcance: 110, recarga: 1, voo: .22, dano: 1, raio: 36, max: 8, empurra: 42, esp: 'Birra', grito: 'NÃO QUERO!', custo: 12 },
-    { nome: 'Cunhado Brasa', frase: 'Só mais cinco minutos.', ataque: 'Fogo: perto e quente', alcance: 82, recarga: .75, voo: .12, dano: 2, raio: 17, max: 8, esp: 'Churrasco completo', grito: 'Tá no ponto!', custo: 18 },
-    { nome: 'Macaca Noel', frase: 'Foi bonzinho? Não foi.', ataque: 'Presente que explode', alcance: 145, recarga: 1.35, voo: .48, dano: 2, raio: 36, max: 8, esp: 'Entrega expressa', grito: 'Sem devolução!', custo: 18 },
-    { nome: 'Mico Ninja', frase: 'Você não me viu.', ataque: 'Estrela: atravessa vários', alcance: 155, recarga: .8, voo: .2, dano: 1, raio: 9, max: 5, esp: 'Mil estrelas', grito: '...', custo: 16 }
-  ];
-  const ESPECIAL = [{ dano: 2, max: 8 }, { dano: 0, max: 80, lento: 5 }, { dano: 2, max: 9 }, { dano: 2, max: 10 }, { dano: 0, max: 80, empurra: 120 }, { dano: 4, max: 14 }, { dano: 2, max: 14 }, { dano: 2, max: 14 }];
+    { nome: 'Vovó Banana', frase: 'Vem cá, menino!', ataque: 'Golpe lento, mas forte', recarga: .8, dano: 2, esp: 'Chuva de chinelo', grito: 'Eu avisei!', custo: 14 },
+    { nome: 'Tio do Pavê', frase: 'É pavê ou pacumê?', ataque: 'Deixa o balão tonto', lento: 1.6, esp: 'Piada comprida', grito: 'Essa é ótima, ó!', custo: 12 },
+    { nome: 'Primo Turbo', frase: 'Já fui e já voltei!', ataque: 'Bate bem rapidinho', recarga: .3, esp: 'Modo turbo', grito: 'Nem respirei!', custo: 14 },
+    { nome: 'Tia do Zap', frase: 'Repassem, é urgente!', ataque: 'O golpe passa ao vizinho', max: 2, esp: 'Corrente da família', grito: 'Bom dia, grupo!', custo: 14 },
+    { nome: 'Bebê Trovão', frase: 'BUÁÁÁÁ!', ataque: 'Empurra para trás', empurra: 30, esp: 'Birra', grito: 'NÃO QUERO!', custo: 12 },
+    { nome: 'Cunhado Brasa', frase: 'Só mais cinco minutos.', ataque: 'Acerta até 3 juntos', recarga: .65, max: 3, esp: 'Churrasco completo', grito: 'Tá no ponto!', custo: 16 },
+    { nome: 'Macaca Noel', frase: 'Foi bonzinho? Não foi.', ataque: 'Na mosca, vale o triplo', extra: 2, esp: 'Entrega expressa', grito: 'Sem devolução!', custo: 14 },
+    { nome: 'Mico Ninja', frase: 'Você não me viu.', ataque: 'Acerta na mosca fácil', mosca: 20, esp: 'Mil estrelas', grito: '...', custo: 14 }
+  ].map(m => ({ ...PADRAO, ...m }));
+  const RAIO_ESP = 110;                                    // especiais de dano valem só em volta do macaco; tontura e birra pegam o mapa todo
+  const ESPECIAL = [{ dano: 4, max: 8 }, { dano: 0, max: 80, lento: 5 }, { dano: 3, max: 9 }, { dano: 3, max: 10 }, { dano: 0, max: 80, empurra: 120 }, { dano: 4, max: 14 }, { dano: 3, max: 14 }, { dano: 3, max: 14 }];
   const efeitoDe = (k, esp) => esp ? ESPECIAL[k] : MACACOS[k];
-  const danoEm = (k, esp, i, b) => esp ? (b.tipo === 'peru' ? 8 : ESPECIAL[k].dano) : k === 4 && i ? 0 : MACACOS[k].dano;
+  const danoEm = (k, esp, i, b, moscas = 0) => esp ? (b.tipo === 'peru' ? 8 : ESPECIAL[k].dano) : MACACOS[k].dano + (i < moscas ? MACACOS[k].extra : 0);
 
   /* ==================== 3. ONDAS ==================== */
   const TIPOS = {                                          // tempo: segundos para cruzar o mapa
     vermelho: { vida: 1, tempo: 24, r: 12, fere: 1 }, verde: { vida: 2, tempo: 26, r: 12.5, fere: 1 }, dourado: { vida: 1, tempo: 15, r: 12, fere: 1 },
-    prata: { vida: 5, tempo: 32, r: 13.5, fere: 3 }, presente: { vida: 2, tempo: 29, r: 13.5, fere: 2 }, peru: { vida: 20, tempo: 40, r: 27, fere: 8 }
+    prata: { vida: 4, tempo: 32, r: 13.5, fere: 3 }, presente: { vida: 2, tempo: 29, r: 13.5, fere: 2 }, peru: { vida: 20, tempo: 40, r: 27, fere: 8 }
   };
   const PESOS = [null, { vermelho: 1 }, { vermelho: 3, verde: 3 }, { vermelho: 2, verde: 2, dourado: 3 }, { vermelho: 1, verde: 2, dourado: 1, presente: 3 }, { verde: 2, dourado: 2, prata: 2, presente: 1 }];
   const NOMES_ONDA = ['', 'Os vermelhinhos', 'Verdes de inveja', 'Dourados com pressa', 'Presentes suspeitos', 'Prateados cascudos', 'Confusão na ceia'];
@@ -68,20 +74,20 @@
   // A mesma receita {num, tipo, gente, t0} gera os mesmos balões em qualquer celular
   function gerarOnda(semente, o) {
     const rnd = sorteio(semente + o.num * 7919), lista = [], ritmo = 1 + Math.min(o.num, 8) * .025;
-    const por = (tipo, t0, extra) => { const T = TIPOS[tipo], b = { id: o.num * 200 + lista.length, tipo, onda: o.num, vida: T.vida, total: T.vida, v: FIM / T.tempo * ritmo, r: T.r, d0: 0, t0, lento: 0, ativo: true, lado: (rnd() - .5) * 12, fase: rnd() * TAU, pend: 0, corr: 0, ...extra }; b.mostra = b.vida; lista.push(b); return b };
-    let camadas = Math.pow(o.gente, .88) * (5.5 + 2.4 * Math.min(o.num, 7)), janela = 11 + Math.min(4, o.gente / 4), pesos = PESOS[Math.min(o.num, 5)], t = o.t0 + .5;
-    if (o.tipo === 'chefe') { const vida = Math.round(8 + 12 * o.gente); por('peru', o.t0 + .5, { vida, total: vida, lado: 0, v: FIM / TIPOS.peru.tempo }).mostra = vida; camadas *= .5; janela = 26; t += 3; pesos = PESOS[2] }
+    const por = (tipo, t0, extra) => { const T = TIPOS[tipo], b = { id: o.num * 200 + lista.length, tipo, onda: o.num, vida: T.vida, total: T.vida, v: FIM / T.tempo * ritmo, r: T.r, d0: 0, t0, lento: 0, ativo: true, lado: (rnd() - .5) * 12, fase: rnd() * TAU, pend: 0, corr: 0, bateu: {}, ...extra }; b.mostra = b.vida; lista.push(b); return b };
+    const sobe = Math.min(o.num, 7), reforco = Math.round(Math.max(0, o.gente - 1.8) * (.06 + .035 * sobe)), marcas = o.d || []; // em grupo, cada macaco tem balões que entram pouco antes da marca dele (o.d)
+    let quantos = Math.round(Math.min(42, Math.max(8 + 1.5 * sobe, o.gente * (1.6 + .2 * sobe)))), janela = 11 + Math.min(4, o.gente / 4), pesos = PESOS[Math.min(o.num, 5)], t = o.t0 + .5;
+    if (o.tipo === 'chefe') { const vida = Math.round(8 + 12 * o.gente); por('peru', o.t0 + .5, { vida, total: vida, lado: 0, v: FIM / TIPOS.peru.tempo }).mostra = vida; quantos = Math.round(quantos * .7); janela = 26; t += 3; pesos = PESOS[2] }
     if (o.tipo === 'bonus') { pesos = { vermelho: 2, dourado: 3, presente: 1 }; janela = 9 }
-    const maximo = 66, nomes = Object.keys(pesos), soma = nomes.reduce((s, n) => s + pesos[n], 0), sorteados = [];
-    while (camadas > 0 && sorteados.length < maximo) {
+    const nomes = Object.keys(pesos), soma = nomes.reduce((s, n) => s + pesos[n], 0), sorteados = [];
+    while (sorteados.length < quantos) {
       let x = rnd() * soma, tipo = nomes[0]; for (const n of nomes) { x -= pesos[n]; if (x <= 0) { tipo = n; break } }
-      sorteados.push(tipo); camadas -= TIPOS[tipo].vida + (tipo === 'presente' ? 3 : 0);
+      sorteados.push(tipo);
     }
-    const reforco = camadas > 0 ? Math.ceil(camadas / sorteados.length) : 0; // muita gente: balões mais duros, não mais balões
     sorteados.forEach((tipo, i) => {
-      const vida = TIPOS[tipo].vida + (tipo === 'prata' ? reforco * 2 : tipo === 'verde' ? Math.min(1, reforco) : 0);
-      const b = por(tipo, t + janela * (i + rnd() * .6) / sorteados.length, { vida, total: vida }); b.mostra = vida;
-      if (tipo === 'presente') { b.filhos = []; for (let k = 0; k < 3; k++) b.filhos.push(por(k ? 'vermelho' : 'verde', b.t0, { ativo: false }).id) }
+      const vez = (i + o.num) % (marcas.length || 1), d0 = marcas.length ? Math.max(0, marcas[vez] - 90) : 0, vida = TIPOS[tipo].vida + (marcas.length ? Math.min(reforco, marcas.length - 1 - vez) : reforco); // quem entra perto da árvore é mais fraco
+      const b = por(tipo, t + janela * (i + rnd() * .6) / sorteados.length, { vida, total: vida, d0 }); b.mostra = vida;
+      if (tipo === 'presente') { b.filhos = []; for (let k = 0; k < 3; k++) b.filhos.push(por(k ? 'vermelho' : 'verde', b.t0, { ativo: false, vida: 1 + (reforco >> 1), total: 1 + (reforco >> 1) }).id) }
     });
     return lista;
   }
@@ -225,6 +231,10 @@
     [[-8, -14], [8, -12], [-14, 6], [2, 4], [15, 5], [-20, 25], [-5, 24], [9, 26], [21, 24], [0, -26]].forEach(([x, y], i) => { if (i < Math.ceil(vidas / 2)) forma(g, i % 2 ? OURO : VERMELHO, bola(x, y, 4.6), 1.8) });
     const triste = vidas <= 8; for (const s of [-1, 1]) { pinta(g, '#fff', bola(s * 6, 13, 4.5, 5.5)); pinta(g, TINTA, bola(s * 6, 14, 2.4)) } risco(g, TINTA, 2.8, -6, triste ? 25 : 21, 0, triste ? 19 : 26, 6, triste ? 25 : 21);
   }
+  function desenharGalho(g) { // do centro para a direita, com laço de Natal
+    forma(g, '#a5652e', h => { h.moveTo(13, -3); h.lineTo(26, -4.5); h.lineTo(29, -11); h.lineTo(33, -10); h.lineTo(32, -5); h.quadraticCurveTo(43, -7, 43, 0); h.quadraticCurveTo(43, 6, 34, 5); h.lineTo(13, 3); h.closePath() }, 2.2);
+    risco(g, '#d99a5b', 1.4, 18, -1, 37, -2); risco(g, VERMELHO, 4, 21, -4, 21, 4); forma(g, '#8a5a3a', bola(14, 0, 4.6), 2);
+  }
   const PROJETEIS = {
     0: g => chinelo(g, 0, 0, 0, 1), 2: g => { for (const [x, y] of [[-6, 3], [5, 5], [0, -5]]) forma(g, '#fff6d8', bola(x, y, 7), 2.4); pinta(g, OURO, bola(0, 1, 4)) },
     1: g => { forma(g, NEVE, h => { h.moveTo(-28, -13); h.lineTo(28, -13); h.lineTo(28, 11); h.lineTo(2, 11); h.lineTo(-7, 21); h.lineTo(-7, 11); h.lineTo(-28, 11); h.closePath() }, 2.6); g.fillStyle = '#b3192a'; g.font = '900 18px Nunito,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('HAHA', 0, 0) },
@@ -264,7 +274,7 @@
     const semente = ctx.aleatorio() * 1e9 | 0, minhaN = ctx.eu.n;
     const J = { // fase: escolha, onda, pausa
       fase: 'escolha', ate: ESCOLHA, onda: null, ondas: [], vidas: VIDAS, baloes: new Map(), macacos: new Map(), pts: new Map(), carga: new Map(), seq: null, desvio: 0,
-      gente: new Map(), voando: [], efeitos: [], particulas: [], textos: [], recarregaEm: 0, recargaDe: 1, pendentes: [], posicionando: false, limite: -9, tremor: -9, estouros: 0
+      gente: new Map(), efeitos: [], particulas: [], textos: [], recarregaEm: 0, recargaDe: 1, pendentes: [], posicionando: false, tremor: -9, estouros: 0
     };
     const ouvintes = { onda() {}, recusa() {}, estado() {} };  // a tela do celular ou do telão preenche
 
@@ -288,7 +298,8 @@
       for (const [id, b] of J.baloes) if (b.onda < J.ondas[0].num) J.baloes.delete(id);
       for (const b of gerarOnda(semente, o)) J.baloes.set(b.id, b);
     }
-    function porMacaco(n, k, l) { const p = LUGARES[l], a = J.macacos.get(n); J.macacos.set(n, { golpe: -9, ...a, n, k, l, x: p.x, y: p.y }) }
+    const miraDe = (m, p) => Math.atan2(p.y - m.y, p.x - m.x);
+    function porMacaco(n, k, l) { const p = LUGARES[l], a = J.macacos.get(n); J.macacos.set(n, { golpe: -9, ...a, n, k, l, x: p.x, y: p.y, z: p.z, mira: miraDe(p, noCaminho(p.z[0])) }) }
     function reancorar(b, d, t, lento) { const antes = andou(b, T()) + b.corr; b.d0 = d; b.t0 = t; b.lento = lento; b.corr = b.ativo ? limitar(antes - andou(b, T()), -60, 60) : 0; b.ativo = true }
     function porBalao([id, vida, d, t, lento]) { const b = J.baloes.get(id); if (!b) return; if (d !== undefined) reancorar(b, d, t, lento); const passou = vida === -1; b.vida = passou ? 0 : vida; if (passou) { b.mostra = 0 } mostrarVida(b) }
     function mostrarVida(b) { // estoura na tela o que mudou, uma vez só
@@ -304,39 +315,37 @@
       const agora = performance.now(); if (agora - (estourar.som || 0) > 70) { estourar.som = agora; ctx.som('madeira') }
       if (b.tipo === 'peru' && morreu) { ctx.som('vitoria'); ctx.vibrar([60, 40, 120]); J.textos.push({ x: p.x, y: p.y, txt: 'GLU-GLU... PLOFT!', t: T(), dura: 2, cor: OURO, tam: 24 }) }
     }
-    const subirTexto = (p, txt, cor = OURO, tam = 15) => J.textos.length < 14 && J.textos.push({ x: limitar(p.x, 34, 266), y: Math.max(42, p.y), txt, t: T(), dura: .8, cor, tam });
+    const subirTexto = (p, txt, cor = OURO, tam = 15) => J.textos.length < 14 && J.textos.push({ x: limitar(p.x, Math.max(34, txt.length * tam * .28), LARG - Math.max(34, txt.length * tam * .28)), y: Math.max(42, p.y), txt, t: T(), dura: .8, cor, tam });
 
-    function lancar(m, esp, alvo, voo, atingidos = []) { // só desenho: projétil e, na chegada, o efeito
-      m.golpe = T(); if (esp) { m.fala = MACACOS[m.k].grito; m.falaAte = T() + 1.7 }
-      const p = { k: m.k, esp, x0: m.x, y0: m.y, x: alvo.x, y: alvo.y, t: T(), voo, m, atingidos }; if (m.k !== 5 && !esp) J.voando.push(p); return p;
+    function lancar(m, esp, alvo) { // só desenho: o galho gira na direção do alvo
+      m.golpe = T(); if (esp) { m.fala = MACACOS[m.k].grito; m.falaAte = T() + 1.7 } else m.mira = miraDe(m, alvo);
     }
     function chegada(m, esp, x, y, ids) {
       const t = T(), ef = (tipo, dura, r, extra) => J.efeitos.push({ tipo, x, y, t, dura, r, ...extra }), pontosDe = ids.map(id => J.baloes.get(id)).filter(Boolean).map(b => lugarDo(b, t, b.corr));
       if (esp) {
-        J.efeitos.push({ tipo: 'anel', x: m.x, y: m.y, t, dura: .5, r: [60, 260, 160, 60, 280, 125, 60, 170][m.k], cor: [OURO, NEVE, OURO, '#7dffb2', '#8fd6f2', '#ff7a2b', VERMELHO, '#dfe7ee'][m.k] });
+        J.efeitos.push({ tipo: 'anel', x: m.x, y: m.y, t, dura: .5, r: [1, 4].includes(m.k) ? 270 : RAIO_ESP, cor: [OURO, NEVE, OURO, '#7dffb2', '#8fd6f2', '#ff7a2b', VERMELHO, '#dfe7ee'][m.k] });
         if (m.k === 3) J.efeitos.push({ tipo: 'raio', pontos: [{ x: m.x, y: m.y }, ...pontosDe], t, dura: .45 });
         else if (m.k === 5) for (let i = 0; i < 26; i++) particula({ x: m.x + Math.cos(i) * 70 * Math.random(), y: m.y + Math.sin(i) * 70 * Math.random() }, i % 2 ? '#ff7a2b' : OURO, 90, 8);
         else if (PROJETEIS[m.k]) pontosDe.slice(0, 12).forEach((p, i) => J.efeitos.push({ tipo: 'cai', k: m.k, x: p.x, y: p.y, t: t - .02 * i, dura: .35 }));
         return;
       }
-      if (m.k === 1) ef('anel', .35, MACACOS[1].raio, { cor: NEVE }); if (m.k === 4) ef('anel', .35, MACACOS[4].raio, { cor: '#8fd6f2' });
-      if (m.k === 6) { ef('anel', .3, MACACOS[6].raio, { cor: OURO }); for (let i = 0; i < 8; i++) particula({ x, y }, i % 2 ? OURO : NEVE, 130, 5) }
-      if (m.k === 3) J.efeitos.push({ tipo: 'raio', pontos: [{ x: m.x, y: m.y }, ...(pontosDe.length ? pontosDe : [{ x, y }])], t, dura: .25 });
-      if (m.k === 5) { const a = Math.atan2(y - m.y, x - m.x); J.efeitos.push({ tipo: 'fogo', x: m.x, y: m.y, a, t, dura: .3, r: MACACOS[5].alcance }) }
-      if (m.k === 7) { const a = Math.atan2(y - m.y, x - m.x), q = MACACOS[7].alcance; J.efeitos.push({ tipo: 'corte', x: m.x, y: m.y, x2: m.x + Math.cos(a) * q, y2: m.y + Math.sin(a) * q, t, dura: .22 }) }
-      if (m.k === 0) ef('poc', .18, 14);
+      if (!ids.length) return; ef('poc', .2, 17);
+      if (m.k === 1) ef('anel', .3, 26, { cor: NEVE }); if (m.k === 4) ef('anel', .3, 26, { cor: '#8fd6f2' });
+      if (m.k === 3 && pontosDe.length > 1) J.efeitos.push({ tipo: 'raio', pontos: pontosDe, t, dura: .25 });
+      if (m.k === 5) for (let i = 0; i < 7; i++) particula({ x, y }, i % 2 ? '#ff7a2b' : OURO, 100, 6);
+      if (m.k === 6) for (let i = 0; i < 7; i++) particula({ x, y }, i % 2 ? OURO : NEVE, 110, 5);
     }
 
     /* ---- quem o ataque acerta (calculado na tela de quem atirou) ---- */
-    function acertados(m, esp, alvo, t) {
-      const M = MACACOS[m.k], E = efeitoDe(m.k, esp), lista = vivos(t).map(b => ({ b, p: lugarDo(b, t, b.corr), d: andou(b, t) })), frente = [...lista].sort((a, b) => b.d - a.d);
-      const pertoDe = (c, r) => lista.filter(o => dist(o.p, c) <= r + o.b.r * .6).sort((a, b) => dist(a.p, c) - dist(b.p, c));
-      const corrente = (a, max, salto) => { const s = a ? [a] : []; while (s.length < max && a) { a = lista.filter(o => !s.includes(o) && dist(o.p, s[s.length - 1].p) < salto).sort((x, y) => dist(x.p, s[s.length - 1].p) - dist(y.p, s[s.length - 1].p))[0]; if (a) s.push(a) } return s };
-      const noRaio = larg => { const c = dist(alvo, m) || 1, ux = (alvo.x - m.x) / c, uy = (alvo.y - m.y) / c; return lista.map(o => ({ ...o, u: (o.p.x - m.x) * ux + (o.p.y - m.y) * uy, l: Math.abs((o.p.x - m.x) * uy - (o.p.y - m.y) * ux) })).filter(o => o.u > 0 && o.u <= M.alcance + o.b.r && o.l <= larg + o.b.r * .8).sort((a, b) => a.u - b.u) };
-      let r;
-      if (esp) r = [() => frente, () => lista, () => pertoDe(m, 175), () => corrente(frente[0], E.max, 200), () => lista, () => pertoDe(m, 125), () => [...new Set(frente.slice(0, 3).flatMap(o => pertoDe(o.p, 42)))], () => pertoDe(m, 170)][m.k]();
-      else r = m.k === 3 ? corrente(pertoDe(alvo, M.raio)[0], 3, 50) : m.k === 5 || m.k === 7 ? noRaio(M.raio) : pertoDe(alvo, M.raio);
-      return r.slice(0, E.max).map(o => o.b);
+    const foraDaMarca = (m, d) => m.z.map(z => d - z).sort((a, b) => Math.abs(a) - Math.abs(b))[0]; // negativo: ainda não chegou
+    const jaBateu = (b, n, d) => b.tipo !== 'peru' && b.bateu[n] !== undefined && Math.abs(d - b.bateu[n]) < 72; // um golpe por passagem; o peru aguenta vários
+    const janelaDe = b => JANELA + Math.max(0, b.r - 14);
+    function acertados(m, esp, t) { // devolve { bs, moscas }; os primeiros da lista são os que foram na mosca
+      const M = MACACOS[m.k], E = efeitoDe(m.k, esp), lista = vivos(t).map(b => ({ b, p: lugarDo(b, t, b.corr), e: Math.abs(foraDaMarca(m, andou(b, t) + b.corr)) }));
+      if (esp) return { bs: ([1, 4].includes(m.k) ? lista : lista.filter(o => dist(o.p, m) <= RAIO_ESP + o.b.r * .6).sort((a, b) => dist(a.p, m) - dist(b.p, m))).slice(0, E.max).map(o => o.b), moscas: 0 };
+      const r = lista.filter(o => o.e <= janelaDe(o.b) && !jaBateu(o.b, m.n, andou(o.b, t))).sort((a, b) => a.e - b.e).slice(0, m.k === 3 ? 1 : M.max);
+      if (m.k === 3 && r.length) { const v = lista.filter(o => o !== r[0] && dist(o.p, r[0].p) < 60).sort((a, b) => dist(a.p, r[0].p) - dist(b.p, r[0].p))[0]; if (v) r.push({ ...v, e: 99 }) }
+      return { bs: r.map(o => o.b), moscas: r.filter(o => o.e <= M.mosca).length };
     }
     const mudaCaminho = (b, k, esp, t) => { // tontura e empurrão: devolve [d, t, lento] ou nada
       const E = efeitoDe(k, esp); if (!E.lento && !E.empurra) return; const peso = b.tipo === 'peru' ? .3 : 1;
@@ -357,20 +366,21 @@
       for (const m of J.macacos.values()) if (m.l === l && m.n !== n) return 'Lugar ocupado. Escolha outro.';
       if (tem && tem.k !== k) { J.carga.set(n, 0); lote.p.add(n) } porMacaco(n, k, l); lote.m.set(n, [n, k, l]);
     }
-    function julgar(n, [seq, esp, x, y, ids]) {
+    function julgar(n, [seq, esp, x, y, ids, moscas = 0]) {
       const m = J.macacos.get(n); lote.k.set(n, seq); if (!m || !Array.isArray(ids)) return;
-      const M = MACACOS[m.k], E = efeitoDe(m.k, esp), t = T(), f = fichas.get(n) || { q: 4, t }; ids = [...new Set(ids)].slice(0, E.max);
+      const M = MACACOS[m.k], E = efeitoDe(m.k, esp), t = T(), f = fichas.get(n) || { q: 4, t }; ids = [...new Set(ids)].slice(0, E.max); moscas = limitar(moscas | 0, 0, ids.length);
       f.q = Math.min(4, f.q + (t - f.t) / M.recarga * 1.2); f.t = t; fichas.set(n, f);
-      const pode = (esp ? (J.carga.get(n) || 0) >= M.custo * .7 : f.q >= 1) && (esp || dist(m, { x, y }) <= M.alcance * 1.15 + 20);
+      const pode = esp ? (J.carga.get(n) || 0) >= M.custo * .7 : f.q >= 1;
       if (!pode) { ids.forEach(id => { const b = J.baloes.get(id); if (b) lote.b.set(id, b) }); lote.p.add(n); return }
       if (esp) { J.carga.set(n, 0); lote.p.add(n) } else f.q--;
       lote.a.push([n, esp, Math.round(x), Math.round(y), ids]); let ajuda = 0;
       ids.forEach((id, i) => {
         const b = J.baloes.get(id); if (!b) return; lote.b.set(id, b); if (!b.ativo || b.vida <= 0 || t < b.t0 - .5) return;
-        if (!esp && dist(lugarDo(b, t - .2), m.k === 5 || m.k === 7 ? m : { x, y }) > 75 + b.r + (m.k === 3 ? 150 : 0) + (m.k === 5 || m.k === 7 ? M.alcance : 0)) return; // longe demais para ser verdade
-        const tirou = Math.min(b.vida, danoEm(m.k, esp, i, b)), novo = mudaCaminho(b, m.k, esp, t);
+        if (!esp && Math.abs(foraDaMarca(m, andou(b, t - .2))) > janelaDe(b) + 50 + (m.k === 3 && i ? 60 : 0)) return; // longe demais para ser verdade
+        if (!esp) { const d = andou(b, t); if (jaBateu(b, 'v' + n, d) && !(m.k === 3 && i)) return; b.bateu['v' + n] = b.bateu[n] = d } // 'v': conferido pelo dono
+        const tirou = Math.min(b.vida, danoEm(m.k, esp, i, b, moscas)), novo = mudaCaminho(b, m.k, esp, t);
         if (novo) { reancorar(b, ...novo); if (!tirou) ajuda++ }
-        if (tirou) { b.vida -= tirou; dar(n, tirou * PONTO_CAMADA); if (!esp) J.carga.set(n, Math.min(M.custo, (J.carga.get(n) || 0) + tirou)); if (b.vida <= 0) morrer(b, t) }
+        if (tirou) { b.vida -= tirou; dar(n, tirou * PONTO_CAMADA + (i < moscas ? PONTO_MOSCA : 0)); if (!esp) J.carga.set(n, Math.min(M.custo, (J.carga.get(n) || 0) + tirou)); if (b.vida <= 0) morrer(b, t) }
         else if (!esp && novo) J.carga.set(n, Math.min(M.custo, (J.carga.get(n) || 0) + .5));
         mostrarVida(b);
       });
@@ -398,7 +408,8 @@
     function novaOnda(t) {
       const num = (J.onda ? J.onda.num : 0) + 1; if (chefeFoi && t > ctx.duracao - 9) { J.ate = 999; return } // fim de festa
       const tipo = chefeFoi ? 'bonus' : t >= 158 ? 'chefe' : 'normal'; if (tipo === 'chefe') chefeFoi = true;
-      vazou = false; J.fase = 'onda'; J.ate = 0; porOnda({ num, tipo, gente: Math.round(pesoDaTurma() * 10) / 10, t0: Math.round(t * 1000) / 1000 }); ouvintes.onda(J.onda);
+      vazou = false; J.fase = 'onda'; J.ate = 0; const z = [...J.macacos.values()].filter(m => acordado(m.n)).map(m => m.z[0]).sort((a, b) => a - b);
+      porOnda({ num, tipo, d: z.length > 3 || !ctx.solo ? z : 0, gente: Math.round(pesoDaTurma() * 10) / 10, t0: Math.round(t * 1000) / 1000 }); ouvintes.onda(J.onda);
     }
     const resumo = () => ({ s: J.seq, T: T(), f: [J.fase, J.ate], o: J.ondas, v: J.vidas });
     function estadoCheio() { return { ...resumo(), cheio: 1, m: [...J.macacos.values()].map(m => [m.n, m.k, m.l]), p: [...J.macacos.keys()].map(linhaPontos), b: [...J.baloes.values()].filter(b => b.vida !== b.total || b.ativo && b.d0 || b.lento).map(linhaBalao) } }
@@ -408,9 +419,9 @@
       lote.b.clear(); lote.m.clear(); lote.p.clear(); lote.k.clear(); lote.a = []; lote.x = [];
     }
     function robos(t) { for (const r of ROBOS) { // ajudam de leve e erram bastante
-      const m = J.macacos.get(r.n); if (!m || J.fase !== 'onda' || t < r.prox) continue; r.prox = t + 2.8 + Math.random() * 1.8;
-      const perto = vivos(t).map(b => lugarDo(b, t)).filter(p => dist(p, m) < MACACOS[m.k].alcance), p = perto[Math.random() * perto.length | 0]; if (!p) continue;
-      const erro = Math.random() < .4 ? 32 : 4, alvo = { x: p.x + erro, y: p.y }; lancar(m, 0, alvo, .25); ctx.depois(250, () => { const ids = acertados(m, 0, alvo, T()).slice(0, 1).map(b => b.id); chegada(m, 0, alvo.x, alvo.y, ids); julgar(r.n, [0, 0, alvo.x, alvo.y, ids]) });
+      const m = J.macacos.get(r.n); if (!m || J.fase !== 'onda' || t < r.prox) continue;
+      const { bs, moscas } = acertados(m, 0, t); if (!bs.length) continue; r.prox = t + 1 + Math.random() * 1.4; if (Math.random() < .3) { lancar(m, 0, lugarDo(bs[0], t)); continue }
+      const p = lugarDo(bs[0], t), ids = bs.map(b => b.id); lancar(m, 0, p); chegada(m, 0, p.x, p.y, ids); julgar(r.n, [0, 0, p.x, p.y, ids, moscas]);
     } }
 
     function acontece(x) { // avisos do grupo
@@ -434,7 +445,7 @@
       if (m.cheio) { const meu = J.macacos.get(minhaN); J.macacos.clear(); if (meu && meu.espera && !m.m.some(r => r[0] === minhaN)) J.macacos.set(minhaN, meu) }
       (m.m || []).forEach(r => { porMacaco(...r); if (r[0] === minhaN) J.macacos.get(minhaN).espera = false });
       (m.k || []).forEach(([n, seq]) => { if (n === minhaN) soltarPendentes(p => p.seq <= seq) });
-      for (const [n, esp, x, y, ids] of m.a || []) { const a = J.macacos.get(n); if (!a || n === minhaN) continue; lancar(a, esp, { x, y }, .15); chegada(a, esp, x, y, ids) }
+      for (const [n, esp, x, y, ids] of m.a || []) { const a = J.macacos.get(n); if (!a || n === minhaN) continue; lancar(a, esp, { x, y }); chegada(a, esp, x, y, ids) }
       (m.b || []).forEach(m.cheio ? r => { const b = J.baloes.get(r[0]); if (b) { if (r.length > 2) { b.d0 = r[2]; b.t0 = r[3]; b.lento = r[4]; b.ativo = true } b.vida = b.mostra = Math.max(0, r[1]) } } : porBalao);
       (m.p || []).forEach(([n, p, c]) => { J.pts.set(n, p); if (n !== minhaN || !J.pendentes.some(q => q.esp)) J.carga.set(n, c) }); (m.x || []).forEach(acontece); ouvintes.estado(m);
     }
@@ -442,21 +453,22 @@
 
     /* ---- meu ataque ---- */
     const fila = []; let seqAtaque = 0, ultimaRemessa = 0;
-    function atacar(ponto, esp = 0) { // devolve false se não saiu
+    function atacar(esp = 0) { // devolve false se não saiu
       const m = J.macacos.get(minhaN), t = T(); if (!m || !ctx.rolando()) return false; const M = MACACOS[m.k];
-      if (esp) { if ((J.carga.get(minhaN) || 0) < M.custo || !vivos(t).length) return false; J.carga.set(minhaN, 0); ctx.som('sino'); ctx.vibrar([40, 30, 80]); lancar(m, 1, m, 0); resolver(m, 1, m, m.k); return true }
-      const perto = vivos(t).map(b => ({ b, p: lugarDo(b, t, b.corr) })).filter(o => dist(o.p, ponto) < 24 + o.b.r).sort((a, b) => dist(a.p, ponto) - dist(b.p, ponto))[0]; let alvo = ponto;
-      if (perto) { const f = lugarDo(perto.b, t + M.voo, perto.b.corr), d = dist(f, ponto), q = Math.min(1, 22 / (d || 1)); alvo = { x: ponto.x + (f.x - ponto.x) * q, y: ponto.y + (f.y - ponto.y) * q } } // ajuda leve na mira
-      if (dist(m, alvo) > M.alcance + 5 && dist(m, ponto) > M.alcance + 5) { J.limite = t; subirTexto(ponto, 'Longe demais!', NEVE); ctx.som('toque'); return false }
-      if (t < J.recarregaEm) return false; J.recarregaEm = t + M.recarga; J.recargaDe = M.recarga;
-      ctx.som('arremesso'); lancar(m, 0, alvo, M.voo); const k = m.k; ctx.depois(M.voo * 1000, () => resolver(m, 0, alvo, k)); return true;
+      if (esp) { if ((J.carga.get(minhaN) || 0) < M.custo || !acertados(m, 1, t).bs.length) return false; J.carga.set(minhaN, 0); ctx.som('sino'); ctx.vibrar([40, 30, 80]); lancar(m, 1, m); resolver(m, 1, t); return true }
+      if (t < J.recarregaEm) return false; ctx.som('arremesso'); const acertou = resolver(m, 0, t);
+      J.recargaDe = M.recarga + (acertou ? 0 : .35); J.recarregaEm = t + J.recargaDe; return true; // errar custa um pouco: não adianta tocar sem parar
     }
-    function resolver(m, esp, alvo, k) {
-      m = J.macacos.get(minhaN); if (!m || m.k !== k) return; const t = T(), bs = acertados(m, esp, alvo, t), ids = bs.map(b => b.id), x = Math.round(alvo.x), y = Math.round(alvo.y), seq = ++seqAtaque; chegada(m, esp, x, y, ids); let camadas = 0; const golpes = [];
-      bs.forEach((b, i) => { const q = Math.min(b.vida - b.pend, danoEm(k, esp, i, b)); camadas += q; if (ctx.dono) return; const novo = mudaCaminho(b, k, esp, t); if (novo) reancorar(b, ...novo); if (q) { b.pend += q; golpes.push([b, q]) } mostrarVida(b) });
-      if (ctx.dono) julgar(minhaN, [seq, esp, x, y, ids]); else { J.pendentes.push({ seq, esp, golpes, em: performance.now() }); fila.push([seq, esp, x, y, ids]); remeter() }
-      if (camadas) { subirTexto(esp ? { x: m.x, y: m.y + 40 } : alvo, '+' + camadas * PONTO_CAMADA, OURO, Math.min(24, 15 + camadas)); ctx.vibrar(18); if (camadas > 2) ctx.som('ponto') } else if (bs.length) subirTexto(alvo, k === 1 ? 'Tontos!' : 'Pra trás!'); else subirTexto(alvo, 'Errou!', NEVE, 14);
-      J.acertos = (J.acertos || 0) + camadas;
+    function resolver(m, esp, t) {
+      const k = m.k, { bs, moscas } = acertados(m, esp, t), ids = bs.map(b => b.id), perto = !bs.length && vivos(t).filter(b => !jaBateu(b, minhaN, andou(b, t))).map(b => ({ b, e: foraDaMarca(m, andou(b, t)) })).sort((a, b) => Math.abs(a.e) - Math.abs(b.e))[0], alvo = esp ? m : bs.length ? lugarDo(bs[0], t, bs[0].corr) : noCaminho(m.z[0]);
+      if (!esp) lancar(m, 0, alvo); const x = Math.round(alvo.x), y = Math.round(alvo.y), seq = ++seqAtaque; let camadas = 0; const golpes = [];
+      if (!bs.length) { subirTexto(alvo, perto && Math.abs(perto.e) < 95 ? perto.e < 0 ? 'Cedo!' : 'Tarde!' : 'Errou!', NEVE, 15); J.erros = (J.erros || 0) + 1; return false }
+      chegada(m, esp, x, y, ids);
+      bs.forEach((b, i) => { const q = Math.min(b.vida - b.pend, danoEm(k, esp, i, b, moscas)); camadas += q; if (ctx.dono) return; if (!esp) b.bateu[minhaN] = andou(b, t); const novo = mudaCaminho(b, k, esp, t); if (novo) reancorar(b, ...novo); if (q) { b.pend += q; golpes.push([b, q]) } mostrarVida(b) });
+      if (ctx.dono) julgar(minhaN, [seq, esp, x, y, ids, moscas]); else { J.pendentes.push({ seq, esp, golpes, em: performance.now() }); fila.push([seq, esp, x, y, ids, moscas]); remeter() }
+      if (moscas) { subirTexto(alvo, `Na mosca! +${camadas * PONTO_CAMADA + moscas * PONTO_MOSCA}`, OURO, 18); ctx.som('ponto'); ctx.vibrar(30) }
+      else if (camadas) { subirTexto(esp ? { x: m.x, y: m.y + 40 } : alvo, '+' + camadas * PONTO_CAMADA, OURO, Math.min(24, 15 + camadas)); ctx.vibrar(18) } else subirTexto(alvo, k === 1 ? 'Tontos!' : 'Pra trás!');
+      J.acertos = (J.acertos || 0) + camadas; return true;
     }
     function remeter() { const a = performance.now(); if (!fila.length || a - ultimaRemessa < 300) return; ultimaRemessa = a; ctx.enviar('a', fila.splice(0), uidDono) }
 
@@ -492,7 +504,9 @@
       if (eu && t < J.recarregaEm) { g.beginPath(); g.arc(m.x, m.y, 23, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - (J.recarregaEm - t) / J.recargaDe)); g.strokeStyle = OURO; g.lineWidth = 3.5; g.stroke() }
       else if (eu) { g.beginPath(); g.arc(m.x, m.y, 23, 0, TAU); g.strokeStyle = OURO; g.lineWidth = 2.5; g.stroke() }
       const pulo = golpe ? Math.sin(dt / .28 * Math.PI) : 0, respira = calmo || dorme ? 0 : Math.sin(t * 2.6 + m.n) * .025;
-      g.globalAlpha = dorme ? .75 : 1; por(sprite('m' + m.k + pose, 44, h => RETRATOS[m.k](h, pose), 104), m.x, m.y - 2 - pulo * 5, 44, 0, 1 - respira + pulo * .08, 1 + respira + pulo * .14); g.globalAlpha = 1; placa(m);
+      g.globalAlpha = dorme ? .75 : 1; por(sprite('m' + m.k + pose, 44, h => RETRATOS[m.k](h, pose), 104), m.x, m.y - 2 - pulo * 5, 44, 0, 1 - respira + pulo * .08, 1 + respira + pulo * .14); g.globalAlpha = 1; 
+      if (!dorme) { const lado = Math.cos(m.mira) < 0 ? -1 : 1, u = dt >= 0 && dt < .24 ? dt / .24 : 2, giro = u < 1 ? m.mira + lado * (-1.5 + 2.1 * Math.min(1, u * 1.7)) : m.mira - lado * (1.15 + respira * 2); if (u < 1 && !calmo) { g.beginPath(); g.arc(m.x, m.y, 36, m.mira - lado * 1.5, giro, lado < 0); g.strokeStyle = `rgba(255,248,239,${.7 * (1 - u)})`; g.lineWidth = 11; g.stroke() } por(sprite('galho', 88, desenharGalho, 88), m.x, m.y + 2, 88, giro) }
+      placa(m);
       if (dorme) { const s = t % 1.6 / 1.6; escrever('Z', m.x + 13 + s * 6, m.y - 16 - s * 10, 10 + s * 4, NEVE) }
     }
     function visualDe(b) { if (b.tipo === 'verde' && b.mostra === 1) return ['vermelho', '']; if (b.tipo === 'prata') { const f = b.mostra / b.total; return ['prata', f > .67 ? '' : f > .34 ? 1 : 2] } return [b.tipo, ''] }
@@ -500,15 +514,14 @@
       const suave = Math.exp(-dt * 9);
       for (const b of J.baloes.values()) {
         if (!b.ativo || b.mostra <= 0 || t < b.t0) continue; b.corr = Math.abs(b.corr) < .1 ? 0 : b.corr * suave; const d = andou(b, t); if (d >= FIM) continue;
-        const p = lugarDo(b, t, b.corr), [fig, dano] = visualDe(b), lado = b.r * 2.75, tonto = t < b.lento, balanco = Math.sin(t * 4 + b.fase) * (tonto ? .5 : .1);
-        por(sprite('b' + fig + dano, lado, h => ENFEITES[fig](h, dano), fig === 'peru' ? 108 : 60), p.x, p.y, lado, balanco);
+        const p = lugarDo(b, t, b.corr), [fig, dano] = visualDe(b), lado = b.r * 2.75 * (calmo ? 1 : Math.min(1, .15 + (t - b.t0) * 2.2) || 1), tonto = t < b.lento, balanco = Math.sin(t * 4 + b.fase) * (tonto ? .5 : .1);
+        por(sprite('b' + fig + dano, b.r * 2.75, h => ENFEITES[fig](h, dano), fig === 'peru' ? 108 : 60), p.x, p.y, lado, balanco);
         if (tonto) for (let i = 0; i < 2; i++) { const a = t * 6 + i * Math.PI; por(sprite('tonto', 9, h => forma(h, OURO, estrela(0, 0, 40), 8)), p.x + Math.cos(a) * b.r * .9, p.y - b.r + Math.sin(a) * 3, 9) }
+        if (b.mostra > 1 && b.tipo !== 'peru') por(sprite('vida' + b.mostra, 16, h => { pinta(h, TINTA, bola(0, 0, 46)); h.font = fonte(68); h.textAlign = 'center'; h.textBaseline = 'middle'; h.fillStyle = '#fff'; h.fillText(b.mostra, 0, 5) }), p.x + b.r * .8, p.y - b.r * .75, 16);
         if (b.tipo === 'peru') { g.fillStyle = TINTA; g.fillRect(p.x - 30, p.y - 42, 60, 8); g.fillStyle = OURO; g.fillRect(p.x - 28.5, p.y - 40.5, 57 * b.mostra / b.total, 5) }
       }
     }
     function desenharTiros(t) {
-      J.voando = J.voando.filter(p => t < p.t + p.voo && t >= p.t - 1);
-      for (const p of J.voando) { const u = limitar((t - p.t) / p.voo, 0, 1), alto = [26, 12, 5, 4, 14, 0, 46, 0][p.k] * Math.sin(u * Math.PI), lado = p.k === 1 ? 30 : p.k === 2 ? 15 : 24; por(sprite('t' + p.k, lado, PROJETEIS[p.k], p.k === 1 ? 64 : 44), p.x0 + (p.x - p.x0) * u, p.y0 + (p.y - p.y0) * u - alto, lado, p.k === 1 || p.k === 3 ? 0 : t * (p.k === 7 ? 26 : 14)) }
       J.efeitos = J.efeitos.filter(e => t < e.t + e.dura);
       for (const e of J.efeitos) {
         const u = limitar((t - e.t) / e.dura, 0, 1); g.globalAlpha = 1 - u * u;
@@ -535,12 +548,15 @@
       g.beginPath(); g.rect(0, 0, LARG, ALT); g.clip(); g.drawImage(mapaPronto, 0, 0, LARG, ALT);
       const eu = J.macacos.get(minhaN);
       if (J.posicionando) { const s = 1 + Math.sin(t * 6) * .08; g.fillStyle = 'rgba(20,5,10,.35)'; g.fillRect(0, 0, LARG, ALT); LUGARES.forEach((p, l) => { if (!lugarLivre(l)) return; pinta(g, OURO, bola(p.x, p.y, 16 * s)); g.strokeStyle = TINTA; g.lineWidth = 2; g.stroke(); risco(g, TINTA, 3.5, p.x - 6, p.y, p.x + 6, p.y); risco(g, TINTA, 3.5, p.x, p.y - 6, p.x, p.y + 6) }) }
-      else if (eu) { const aviso = t - J.limite < .9; g.beginPath(); g.arc(eu.x, eu.y, MACACOS[eu.k].alcance, 0, TAU); if (aviso) { g.fillStyle = 'rgba(255,201,77,.22)'; g.fill() } g.setLineDash([6, 6]); g.strokeStyle = aviso ? OURO : 'rgba(255,248,239,.6)'; g.lineWidth = aviso ? 4 : 1.6; g.stroke(); g.setLineDash([]) }
+      else if (eu) for (const z of eu.z) { // a minha marca no caminho: acende quando há balão nela
+        const M = MACACOS[eu.k], perto = Math.min(99, ...vivos(t).filter(b => !jaBateu(b, minhaN, andou(b, t))).map(b => Math.abs(andou(b, t) - z) - Math.max(0, b.r - 14))), faixaDe = (q, cor, larg) => { g.beginPath(); for (let d = z - q; d <= z + q; d += 4) { const p = noCaminho(d); g[d === z - q ? 'moveTo' : 'lineTo'](p.x, p.y) } g.strokeStyle = cor; g.lineWidth = larg; g.lineCap = 'butt'; g.stroke() };
+        faixaDe(JANELA, perto <= JANELA ? 'rgba(255,201,77,.85)' : 'rgba(255,201,77,.45)', 30); faixaDe(M.mosca, perto <= M.mosca ? '#2fc48b' : 'rgba(28,146,102,.75)', 30);
+      }
       const treme = !calmo && t - J.tremor < .4 && t >= J.tremor ? Math.sin(t * 70) * 4 : 0, nivel = Math.ceil(J.vidas / 2) * 2; por(sprite('arvore' + nivel, 84, h => desenharArvore(h, nivel), 112), ARVORE.x + treme, ARVORE.y, 84);
       const ordem = [...J.macacos.values()].sort((a, b) => a.y - b.y); for (const m of ordem) if (!(J.posicionando && m === eu)) desenharMacaco(m, t);
       desenharBaloes(t, dt); desenharTiros(t); desenharSoltos(t, dt); g.restore();
     }
-    Object.assign(J, { T, area, faixa, elFaixa, quadro, encaixar, atacar, escolher, mandarEscolha: (k, l) => ctx.enviar('m', { k, l }, uidDono), porMacaco, porOnda, vivos, lugarDo, andou, julgar, v, ouvintes, lugarLivre, minhaN, LUGARES, MACACOS, FIM });
+    Object.assign(J, { T, area, faixa, elFaixa, quadro, encaixar, atacar, escolher, mandarEscolha: (k, l) => ctx.enviar('m', { k, l }, uidDono), porMacaco, porOnda, vivos, lugarDo, andou, julgar, v, ouvintes, lugarLivre, minhaN, foraDaMarca, acertados, jaBateu, LUGARES, MACACOS, FIM });
     ctx.palco.partidaMacacos = J; // usado pelos testes
     return J;
   }
@@ -554,7 +570,7 @@
     const el = n => casca.querySelector(`[data-e=${n}]`), esp = casca.querySelector('.dm-esp'), painel = casca.querySelector('.dm-escolha'), barra = casca.querySelector('.dm-vida i'), dica = casca.querySelector('.dm-dica');
     painel.querySelectorAll('canvas').forEach((c, k) => { const h = c.getContext('2d'); h.setTransform(1.48, 0, 0, 1.48, 78, 80); RETRATOS[k](h, 'normal') });
     const medir = () => J.encaixar(0, 40, J.v.l, J.v.a - 104); medir(); J.v.aoMudar = medir;
-    let escolhido = null, posDesde = 0, espera = null; const meu = () => J.macacos.get(J.minhaN);
+    let escolhido = null, posDesde = 0; const meu = () => J.macacos.get(J.minhaN);
 
     const abrirPainel = () => { painel.hidden = false; J.posicionando = false };
     function posicionar(k) { escolhido = k; J.posicionando = true; posDesde = J.T(); painel.hidden = true }
@@ -565,13 +581,14 @@
     }
     painel.querySelectorAll('[data-k]').forEach(b => ctx.evento(b, 'click', () => { ctx.som('toque'); posicionar(+b.dataset.k) }));
     ctx.evento(el('lugar'), 'click', () => meu() && posicionar(meu().k)); ctx.evento(el('macaco'), 'click', abrirPainel);
-    ctx.evento(esp, 'click', () => { const m = meu(); if (!m) return; if (!J.atacar(null, 1)) J.faixa((J.carga.get(J.minhaN) || 0) < MACACOS[m.k].custo ? 'Acerte mais balões!' : 'Espere os balões!', '', 1000) });
+    ctx.evento(esp, 'click', () => { const m = meu(); if (!m) return; if (!J.atacar(1)) J.faixa((J.carga.get(J.minhaN) || 0) < MACACOS[m.k].custo ? 'Acerte mais balões!' : 'Espere um balão perto!', '', 1000) });
     ctx.evento(J.v.c, 'pointerdown', e => {
       const r = J.v.c.getBoundingClientRect(), p = { x: (e.clientX - r.left - J.area.x) / J.area.e, y: (e.clientY - r.top - J.area.y) / J.area.e };
       if (J.posicionando) { const l = LUGARES.map((q, i) => [dist(q, p), i]).filter(q => J.lugarLivre(q[1])).sort((a, b) => a[0] - b[0])[0]; if (l && l[0] < 30) ficar(l[1]); return }
-      if (!ctx.rolando() || p.x < 0 || p.x > LARG || p.y < 0 || p.y > ALT) return; espera = null; if (!J.atacar(p) && J.T() < J.recarregaEm && J.recarregaEm - J.T() < .3) espera = p; // toque adiantado sai assim que recarregar
+      if (!ctx.rolando()) return;
+      J.atacar(); // vale tocar em qualquer lugar: o que conta é o tempo
     });
-    J.ouvintes.onda = o => { J.faixa((o.tipo === 'normal' ? `Onda ${o.num}: ` : '') + nomeDaOnda(o), o.tipo === 'chefe' ? 'Todo mundo nele!' : o.num === 1 ? 'Toque nos balões!' : ''); ctx.som(o.tipo === 'chefe' ? 'motor' : 'bipe') };
+    J.ouvintes.onda = o => { J.faixa((o.tipo === 'normal' ? `Onda ${o.num}: ` : '') + nomeDaOnda(o), o.tipo === 'chefe' ? 'Todo mundo nele!' : o.num === 1 ? 'Balão na sua marca? Toque!' : ''); ctx.som(o.tipo === 'chefe' ? 'motor' : 'bipe') };
     J.ouvintes.recusa = motivo => { ctx.aviso(motivo); if (!meu() && escolhido !== null) posicionar(escolhido) };
     if (ctx.dono) abrirPainel(); // convidado espera saber se já tinha macaco
 
@@ -580,7 +597,6 @@
       const m = meu(), t = J.T(), entre = J.fase !== 'onda' && m && !J.posicionando && t < ctx.duracao - 8;
       if (!m && !J.posicionando && painel.hidden && J.seq !== null) abrirPainel(); if (m && !painel.hidden && J.fase === 'onda') painel.hidden = true;
       if (J.posicionando && ctx.rolando() && (J.fase === 'onda' ? t - posDesde > 8 : t > J.ate - .6 && t - posDesde > 2)) { if (m && m.k === escolhido) J.posicionando = false; else { const livres = LUGARES.map((_, i) => i).filter(J.lugarLivre); ficar(livres[Math.random() * livres.length | 0]) } }
-      if (espera && t >= J.recarregaEm) { const p = espera; espera = null; J.atacar(p) }
       por(el('onda'), J.fase === 'onda' && J.onda ? (J.onda.tipo === 'normal' ? 'Onda ' + J.onda.num : J.onda.tipo === 'chefe' ? 'Chefe!' : 'Bônus') : J.ate > 900 ? 'Fim da festa!' : `Balões em ${Math.max(0, Math.ceil(J.ate - t))}`);
       por(el('vidas'), `Árvore ${J.vidas}`); barra.style.transform = `scaleX(${J.vidas / VIDAS})`; el('lugar').hidden = el('macaco').hidden = !entre; esp.hidden = !m || J.posicionando; dica.parentNode.classList.toggle('entre', !!entre); dica.hidden = !J.posicionando;
       if (m) { const f = Math.min(1, (J.carga.get(J.minhaN) || 0) / MACACOS[m.k].custo), chave = m.k + '|' + f; if (chave !== ultimo) { const cheio = f >= 1; if (cheio && !esp.classList.contains('cheio')) { ctx.som('sino'); ctx.vibrar(40) } ultimo = chave; esp.classList.toggle('cheio', cheio); esp.lastElementChild.innerHTML = `${MACACOS[m.k].esp}<small>${cheio ? 'Toque para usar!' : 'Acerte balões para encher'}</small>`; esp.firstElementChild.style.transform = `scaleX(${f})` } }
@@ -609,7 +625,7 @@
 
   Natal.registrar({
     id: 'defesa-dos-macacos', cooperativo: true, nome: 'Macacos x balões', resumo: 'todos contra os balões',
-    regras: ['Escolha seu macaco e o lugar dele.', 'Toque nos balões para estourar.', 'Não deixe nenhum chegar à árvore!'],
+    regras: ['Escolha seu macaco e o lugar dele.', 'Balão passou na sua marca? Toque na tela!', 'Não deixe nenhum chegar à árvore!'],
     duracao: 240, montar, montarTV
   });
 }
