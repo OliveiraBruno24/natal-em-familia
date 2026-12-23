@@ -1,0 +1,33 @@
+// Arqueiros do Polo. node testes/arqueiros.test.js treino [larg alt] | regras | rede (PEER_DIR = pasta com node_modules/peer). OUT = pasta das fotos
+const { abrir, servir } = require('./ferramentas'), assert = require('assert'), OUT = process.env.OUT || require('os').tmpdir(), M = "document.querySelector('#palco')?.mesaArqueiros";
+// arrasta o dedo como uma pessoa: usa uma boa pontaria e a converte em puxada para trás
+async function atirar(p, foto, erro = 0) {
+  const q = await p.evaluate(`(()=>{const el=document.querySelector('#palco');if(!el||!Natal._estado())return{fim:1};const M=el.mesaArqueiros,n=Natal._estado().jogadores.find(j=>j.uid===(new URLSearchParams(location.search).get('uid')||localStorage.getItem('natal-uid'))).n;const d=[...M.D.values()].filter(d=>d.g.includes(n)&&d.fim<0).pop();if(!d||d.tiro||d.g[M.vezDe(d)]!==n)return{};const l=d.g.indexOf(n);return{l,turno:d.turno,id:d.id,m:M.pontaria(d.c,l,d.turno,${erro}),L:innerWidth}})()`).catch(() => ({ fim: 1 }));
+  if (q.fim || !q.m) return q; const s = q.l ? -1 : 1, r = Math.min(150, q.L * .38) * q.m[1] / 100, a = q.m[0] * Math.PI / 180, x = q.L / 2 + s * 40, y = 330;
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - s * Math.cos(a) * r * .5, y + Math.sin(a) * r * .5, { steps: 3 }); await p.mouse.move(x - s * Math.cos(a) * r, y + Math.sin(a) * r, { steps: 3 }); if (foto) await p.screenshot({ path: foto + '-mira.png' }); await p.mouse.up(); if (foto) { await p.waitForTimeout(450); await p.screenshot({ path: foto + '-voo.png' }) } return { ...q, atirou: 1 };
+}
+async function treino(l = 390, a = 780) {
+  const { p, erros, fechar } = await abrir('arqueiros', { viewport: { width: +l, height: +a } }), fim = Date.now() + 48000, f = `${OUT}/arq-${l}`; let n = 0;
+  while (Date.now() < fim) { const r = await atirar(p, n === 2 && f, 1); if (r.atirou) n++; await p.waitForTimeout(150) }
+  await p.screenshot({ path: f + '-fim.png' }); const pts = await p.evaluate(() => Object.values(Natal._estado().pts)[0]); console.log('treino', l, 'tiros', n, 'pontos', pts); assert.deepEqual(erros, []); assert(n >= 4 && pts > 0); await fechar();
+}
+async function regras() { // física sorteada em muitas cenas
+  const { p, erros, fechar } = await abrir('arqueiros'); const r = await p.evaluate(`(()=>{const M=${M},o={cenas:300,acertavel:0,tocha:0,aves:0,iguais:0,semMudar:0,maxTf:0,danos:{},esq:0,dir:0,robo:0,tiros:0};
+    for(let i=1;i<=300;i++){const c=M.criarCena(i*991);for(let t=1;t<20;t++)if(M.ventoDe(c,t)===M.ventoDe(c,t-1))o.semMudar++;for(let t=0;t<20;t++)M.ventoDe(c,t)<0?o.esq++:o.dir++;
+      for(const l of [0,1]){let ok=0,fogo=0;for(let a=10;a<=80;a+=5)for(let f=40;f<=100;f+=1.5){const v=M.voar(c,l,[a,f,0,i%20],true);o.maxTf=Math.max(o.maxTf,v.tf);if(v.dano){ok=1;o.danos[v.q+(v.fogo?'+fogo':'')]=v.dano;if(v.fogo)fogo=1}}o.acertavel+=ok;o.tocha+=fogo;
+      const m=[...M.pontaria(c,l,i%20,9),i*.37,i%20],v1=M.voar(c,l,m),v2=M.voar(c,l,m);o.tiros++;if(v1.dano)o.robo++;if(v1.q==='ave')o.aves++;if(JSON.stringify(v1)===JSON.stringify(v2))o.iguais++}}return o})()`);
+  console.log(r); assert.equal(r.semMudar, 0); assert.equal(r.acertavel, 600); assert(r.tocha > 540); assert.equal(r.iguais, 600); assert(r.aves > 5); assert.deepEqual(erros, []); await fechar();
+}
+async function rede() { // 5 celulares (um fica com o robô) + telão, um atrasado, um que cai e volta
+  require(process.env.PEER_DIR + '/node_modules/peer').PeerServer({ port: 9191, host: '127.0.0.1', path: '/' }); const { chromium } = require('playwright'), s = await servir(), b = await chromium.launch(), erros = [];
+  const abre = async (uid, h = '', vp = { width: 390, height: 780 }) => { const c = await b.newContext({ viewport: vp, hasTouch: true, isMobile: vp.width < 500 }); await c.route(/fonts\./, r => r.abort()); const p = await c.newPage(); p.on('pageerror', e => erros.push(uid + ' ' + e.message)); await p.goto(s.url + '?broker=9191&uid=' + uid + h); if (uid !== 'tela') await p.fill('#nome', uid); return p };
+  const a = await abre('ana'); await a.click('#criar'); const cod = (await a.textContent('.cod')).trim(), ps = [a]; for (const n of ['bia', 'caio', 'duda']) { const p = await abre(n, '#' + cod); await p.click('#ir'); ps.push(p) }
+  const tv = await abre('tela', '', { width: 1280, height: 720 }); await tv.fill('#cod', cod); await tv.click('#tv'); await a.waitForFunction(() => Natal._estado().jogadores.length === 4 && Natal._estado().temTV);
+  await a.click('[data-j=arqueiros]'); for (const p of ps) await p.click('#ok'); await a.waitForFunction(() => Natal._estado().prontos.length === 4); await a.click('#vai'); await a.waitForFunction(`${M}&&${M}.D.size===2`, null, { timeout: 15000 });
+  const vivo = Date.now() + 42000; let tiros = 0; const joga = async p => { while (Date.now() < vivo) { const r = await atirar(p, 0, 1).catch(() => ({})); if (r.atirou) tiros++; await p.waitForTimeout(120).catch(() => {}) } }, jogos = ps.map(joga);
+  const est = p => p.evaluate(`JSON.stringify([...${M}.D.values()].map(d=>[d.id,d.g,d.v,d.turno,d.fim,d.f]))`), iguais = async () => { for (let i = 0; i < 40; i++) { const e = await Promise.all([...ps, tv].map(p => est(p).catch(() => ''))); if (new Set(e).size === 1) return true; await a.waitForTimeout(150) } return false };
+  await a.waitForTimeout(9000); assert(await iguais(), 'telas iguais'); await tv.screenshot({ path: OUT + '/arq-tv.png' }); const eva = await abre('eva', '#' + cod); await eva.click('#ir'); await eva.waitForFunction(`${M}&&[...${M}.D.values()].some(d=>d.g.includes(5))`, null, { timeout: 15000 }); console.log('atrasada entrou num duelo');
+  const pts = await a.evaluate(() => Natal._estado().pts.duda || 0); await ps[3].goto('about:blank'); await a.waitForTimeout(6000); await ps[3].goto(s.url + '?broker=9191&uid=duda#' + cod); await ps[3].fill('#nome', 'duda'); await ps[3].click('#ir'); await ps[3].waitForFunction(`${M}&&${M}.D.size>0`, null, { timeout: 12000 }); await ps[3].waitForTimeout(1200); assert(await ps[3].evaluate(() => +document.querySelector('#pts').textContent) >= pts); console.log('voltou');
+  await Promise.all(jogos); assert(await iguais(), 'telas iguais no fim'); await tv.screenshot({ path: OUT + '/arq-tv2.png' }); console.log('tiros', tiros, await a.evaluate(() => JSON.stringify(Natal._estado().pts))); await a.click('#acaba'); await ps[1].waitForFunction(() => Natal._estado().fase === 'fim'); assert(tiros > 8); assert.deepEqual(erros, []); console.log('REDE OK');
+}
+({ treino, regras, rede })[process.argv[2] || 'treino'](...process.argv.slice(3)).then(() => process.exit(0), e => { console.error(e); process.exit(1) });
