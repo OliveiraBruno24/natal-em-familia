@@ -61,7 +61,7 @@ const Natal = (() => {
   }
   setInterval(() => { // sinal de vida: o canal não avisa quando alguém fecha a página
     const agora = Date.now();
-    if (dono && !solo && S) canais.forEach((c, id) => { if (c.open) c.send({ t: 'vivo' }); if (agora - (visto.get(id) || 0) > SUMIU) { if (id.startsWith('tv-')) { canais.delete(id); c.close(); publicar() } else presenca(id, false) } });
+    const oiVivo = { t: 'vivo' }; if (dono && !solo && S) canais.forEach((c, id) => { if (c.open) c.send(oiVivo); if (agora - (visto.get(id) || 0) > SUMIU) { if (id.startsWith('tv-')) { canais.delete(id); c.close(); publicar() } else presenca(id, false) } });
     else if (canal && canal.open) { canal.send({ t: 'vivo' }); if (sinalDono && agora - sinalDono > SUMIU + 3000 && !document.hidden) { sinalDono = agora; canal.close() } }
   }, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { const a = Date.now(); if (sinalDono) sinalDono = a; visto.forEach((_, k) => visto.set(k, a)) } });
@@ -72,7 +72,11 @@ const Natal = (() => {
     if (m.t === 'tv') { publicar(); return }
     if (m.t === 'oi') {
       let j = S.jogadores.find(x => x.uid === id);
-      if (!j) { let n = 1; while (S.jogadores.some(x => x.n === n)) n++; if (n > 20) return; j = { uid: id, n }; S.jogadores.push(j) }
+      if (!j) { let n = 1; while (S.jogadores.some(x => x.n === n)) n++; const nm = String(m.nome || '').slice(0, 14).toLowerCase();
+        if (n > 20) { // cheia: usa a vaga de quem saiu, de preferência a mesma pessoa voltando por outro navegador
+          const fora = S.jogadores.filter(x => !x.on), v = fora.find(x => x.nome.toLowerCase() === nm) || fora.sort((a, b) => (S.estrelas[a.uid] || 0) - (S.estrelas[b.uid] || 0))[0]; if (!v) { const c = canais.get(id); c && c.send({ t: 'nao', motivo: 'A sala está cheia: cabem 20 celulares.' }); return }
+          n = v.n; S.jogadores.splice(S.jogadores.indexOf(v), 1); if (v.nome.toLowerCase() === nm) for (const o of [S.pts, S.estrelas]) if (o[v.uid]) o[id] = o[v.uid]; for (const o of [S.pts, S.estrelas, S.votos]) delete o[v.uid];
+        } j = { uid: id, n }; S.jogadores.push(j) }
       j.nome = String(m.nome || 'Convidado').slice(0, 14); j.on = true; publicar();
     } else if (m.t === 'pts' && m.r === S.rodada && S.fase === 'jogo') { S.pts[id] = +m.v || 0; publicarLogo() }
     else if (m.t === 'voto' && S.fase === 'sala' && jogos.some(j => j.id === m.j) && S.jogadores.some(j => j.uid === id)) { if (S.votos[id] === m.j) delete S.votos[id]; else S.votos[id] = m.j; publicarLogo() }
@@ -89,29 +93,40 @@ const Natal = (() => {
 
   function criarSala() {
     codigo = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVXZ'[Math.random() * 21 | 0]).join('');
-    tela('<div class="pag"><h2>Abrindo a sala…</h2></div>');
-    peer = new Peer(PRE + codigo, opcoes());
-    peer.on('open', () => { if (S) return; dono = true; S = novo(); acordado(); doJogador(uid, { t: 'oi', nome }) });
-    peer.on('connection', c => {
+    tela('<div class="pag"><h2>Abrindo a sala…</h2></div>'); const cod = codigo;
+    const abrir = () => { if (S || codigo !== cod) return; dono = true; S = novo(); acordado(); doJogador(uid, { t: 'oi', nome }); Ponte.servir(codigo, chegou, () => {}) };
+    const chegou = c => { // novo canal, direto ou pela ponte
       let id;
-      c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'oi' || m.t === 'tv') { id = String(m.uid); if (id === uid) return; const v = canais.get(id); if (v && v !== c) v.close(); canais.set(id, c) } if (id && id !== uid && canais.get(id) === c) { visto.set(id, Date.now()); doJogador(id, m) } });
+      c.on('data', m => { if (!m || typeof m !== 'object') return; if (m.t === 'oi' || m.t === 'tv') { id = String(m.uid); if (id === uid) { c.send({ t: 'nao', motivo: 'Este celular já é o dono da sala.' }); return } const v = canais.get(id); if (v && v !== c && v.via === c.via) v.close(); canais.set(id, c) } if (id && id !== uid && canais.get(id) === c) { visto.set(id, Date.now()); doJogador(id, m) } });
       c.on('close', () => { if (id && canais.get(id) === c) { canais.delete(id); if (id.startsWith('tv-')) publicar(); else presenca(id, false) } });
-    });
-    peer.on('disconnected', () => setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500));
-    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); criarSala() } else if (!S) { aviso('Sem conexão com a internet. Tente de novo.'); inicio() } });
+    };
+    const meu = peer = new Peer(PRE + codigo, opcoes()); setTimeout(abrir, 7000); // sem o servidor de ligação direta, a sala abre só pela ponte
+    meu.on('open', abrir); meu.on('connection', chegou);
+    meu.on('disconnected', () => setTimeout(() => { if (!meu.destroyed && meu.disconnected) meu.reconnect() }, 1500));
+    meu.on('error', e => { if (e.type === 'unavailable-id' && !S) { meu.destroy(); criarSala() } });
   }
-  function entrar(c) {
-    codigo = c.toUpperCase().trim(); if (!S) tela('<div class="pag"><h2>Entrando na sala ' + esc(codigo) + '…</h2></div>');
-    if (peer) peer.destroy(); peer = new Peer(opcoes()); const meu = peer;
-    let ok = false; const cair = t => { if (peer !== meu) return; clearTimeout(limite);
-      if (S || tentando) { if (++tentando < 40) { aviso('Reconectando…'); peer = null; meu.destroy(); setTimeout(() => entrar(codigo), 2000); return } }
-      S = null; tentando = 0; pararJogo(); meu.destroy(); peer = null; if (tv) { tv = false; uid = uid.slice(3) } aviso(t, 4000); inicio() };
-    const limite = setTimeout(() => ok || cair('Não consegui entrar. Confira o código e o Wi-Fi.'), 12000);
-    peer.on('open', () => { canal = meu.connect(PRE + codigo, { reliable: true });
-      canal.on('open', () => { ok = true; tentando = 0; clearTimeout(limite); acordado(); canal.send(tv ? { t: 'tv', uid } : { t: 'oi', uid, nome }) });
-      canal.on('data', m => { sinalDono = Date.now(); if (m.t === 'S') { S = m.S; S.fimEm = S.falta ? Date.now() + S.falta : 0; aplicar() } else if (m.t === 'G') receber(m) });
-      canal.on('close', () => cair('A sala fechou.')) });
-    peer.on('error', e => cair(e.type === 'peer-unavailable' ? 'Sala não encontrada. Confira o código.' : 'Falha de conexão. Tente de novo.'));
+  let saiuEm = 0; document.addEventListener('visibilitychange', () => { // dono voltou de outro aplicativo: registra a sala de novo, senão ninguém mais entra
+    if (document.hidden) { saiuEm = Date.now(); return } if (dono && !solo && peer && !peer.destroyed && Date.now() - saiuEm > 3000) { if (peer.disconnected) peer.reconnect(); else peer.disconnect() }
+  });
+  let tentativa = null, pelaPonte = false;
+  function entrar(c) { // tenta a ligação direta; se demorar ou falhar, tenta também pela ponte. Vale a que responder primeiro
+    codigo = c.toUpperCase().trim(); if (!S) tela('<div class="pag"><h2>Entrando na sala ' + esc(codigo) + '…</h2><p>Pode levar alguns segundos.</p></div>');
+    if (peer) peer.destroy(); if (canal) { const v = canal; canal = null; v.close() }
+    const t = tentativa = {}, oi = tv ? { t: 'tv', uid } : { t: 'oi', uid, nome }, canaisMeus = []; let ok = false, erro = 'tempo', ponteT, ponte;
+    const fechar = () => { clearTimeout(limite); clearTimeout(ponteT); tentativa = null; canal = null; canaisMeus.forEach(x => { try { x.close() } catch {} }); meu.destroy(); if (peer === meu) peer = null };
+    const sair = texto => { fechar(); S = null; tentando = 0; pararJogo(); if (tv) { tv = false; uid = uid.slice(3) } aviso(texto, 6000); inicio() };
+    const cair = texto => { if (tentativa !== t) return; if (S || tentando) { if (++tentando < 40) { aviso('Reconectando…'); fechar(); setTimeout(() => { if (!tentativa) entrar(codigo) }, 1500); return } } sair(texto) };
+    const usar = (x, via) => { canaisMeus.push(x);
+      x.on('data', m => {
+        if (tentativa !== t || (ok && canal !== x)) return; if (m.t === 'nao') return sair(m.motivo);
+        if (!ok) { ok = true; canal = x; pelaPonte = via === 'ponte'; tentando = 0; clearTimeout(limite); clearTimeout(ponteT); acordado(); x.send(oi); canaisMeus.forEach(y => y !== x && y.close()) }
+        sinalDono = Date.now(); if (m.t === 'S') { S = m.S; S.fimEm = S.falta ? Date.now() + S.falta : 0; aplicar() } else if (m.t === 'G') receber(m) });
+      x.on('close', () => { if (ok && canal === x) cair('A sala fechou.') }) };
+    const irPelaPonte = () => { if (ponte || ok || tentativa !== t) return; ponte = true; usar(Ponte.entrar(codigo, uid, oi), 'ponte') };
+    const meu = peer = new Peer(opcoes()), limite = setTimeout(() => cair(erro === 'peer-unavailable' ? 'Sala não encontrada. Confira o código e se o dono está com o site aberto.' : `Não consegui entrar. Confira a internet e tente de novo. (${erro})`), 24000);
+    ponteT = setTimeout(irPelaPonte, pelaPonte ? 0 : 3000);
+    const ligar = () => { if (ok || tentativa !== t) return; const x = meu.connect(PRE + codigo, { reliable: true }); if (!x) return; x.on('open', () => x.send(oi)); usar(x, 'direta') };
+    meu.on('open', ligar); meu.on('error', e => { if (ok || tentativa !== t) return; erro = e.type || 'erro'; irPelaPonte(); if (e.type === 'peer-unavailable') setTimeout(ligar, 3000) }); // o dono pode estar voltando de outro aplicativo
   }
 
   /* ---------- comandos do dono ---------- */
