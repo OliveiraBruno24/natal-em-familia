@@ -29,6 +29,8 @@ ctx:
 - `som(nome)`: ponto erro toque bipe vai arremesso neve madeira agua motor sino vitoria; `vibrar(ms)`; `aviso(texto)`; `esc(texto)` para nomes em HTML
 - `stream` câmera traseira
 
+Opcionais no registro: `cooperativo: true` (sem placar de times) e `resultado()` → `{titulo, texto}` para a tela final.
+
 Regras: não edite nada fora do seu arquivo. CSS próprio: um <style> dentro do palco, com classes de prefixo próprio. Quem entra atrasado ou reconecta chama `montar` de novo: não quebre.
 
 ## Telão (TV ou navegador)
