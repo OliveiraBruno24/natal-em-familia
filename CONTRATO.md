@@ -38,3 +38,6 @@ Uma tela pode entrar na sala como telão (não é jogador). Sem fazer nada, ela 
 
 ## Folhas numeradas
 `Marcadores.ler(video, regiao)` devolve quem aparece na câmera: ver js/marcadores.js.
+
+## Medição
+`js/medir.js` manda eventos anônimos ao PostHog (jogo, duração, quantidade de pessoas, conexão, quadros por segundo, erros). Nunca mande nomes, código da sala ou texto digitado. Um jogo novo não precisa fazer nada: a base mede sozinha.
